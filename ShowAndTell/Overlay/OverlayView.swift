@@ -153,9 +153,14 @@ struct OverlayView: View {
             return .handled
         }
         .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
-            // A recording's previous and next frame. Arrows move the cursor while typing.
+            // A recording's previous and next frame, or a second at a time with Shift. Arrows move the cursor while typing.
             guard focus != .note, session.recording != nil else { return .ignored }
-            session.step(by: press.key == .leftArrow ? -1 : 1)
+            let direction = press.key == .leftArrow ? -1 : 1
+            if press.modifiers.contains(.shift) {
+                session.step(seconds: Double(direction))
+            } else {
+                session.step(by: direction)
+            }
             return .handled
         }
         .onKeyPress(keys: [.upArrow, .downArrow]) { press in

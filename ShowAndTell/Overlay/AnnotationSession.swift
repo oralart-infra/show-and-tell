@@ -169,6 +169,14 @@ final class AnnotationSession {
         show(index: min(max(position + offset, 0), recording.times.count - 1), exact: true)
     }
 
+    /// Jumps a number of seconds earlier or later, at least one frame.
+    func step(seconds offset: Double) {
+        guard let recording else { return }
+        var index = recording.index(near: recording.seconds(recording.times[position]) + offset)
+        if index == position { index += offset < 0 ? -1 : 1 }
+        show(index: min(max(index, 0), recording.times.count - 1), exact: true)
+    }
+
     /// Moves to a point along the timeline, 0...1. While dragging, `exact` is false for speed.
     func scrub(to fraction: Double, exact: Bool) {
         guard let recording else { return }
