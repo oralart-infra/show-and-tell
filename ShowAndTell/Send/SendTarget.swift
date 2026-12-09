@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The app Copy & Open switches to, chosen in Settings.
+/// The saved app that Copy & Open switches to.
 enum SendTarget: String, CaseIterable, Identifiable {
     case claude
     case codex
+    case slack
 
     static let defaultsKey = "sendTarget"
 
@@ -13,6 +14,7 @@ enum SendTarget: String, CaseIterable, Identifiable {
         switch self {
         case .claude: "Claude"
         case .codex: "Codex"
+        case .slack: "Slack"
         }
     }
 
@@ -20,14 +22,16 @@ enum SendTarget: String, CaseIterable, Identifiable {
         switch self {
         case .claude: "com.anthropic.claudefordesktop"
         case .codex: "com.openai.codex"
+        case .slack: "com.tinyspeck.slackmacgap"
         }
     }
 
-    /// The Copy & Open button's fill: Claude's terracotta, or the blue of Codex's cloud.
+    /// The Copy & Open button's fill.
     var tint: Color {
         switch self {
         case .claude: Color(red: 0xD9 / 255, green: 0x77 / 255, blue: 0x57 / 255)
         case .codex: Color(red: 0x44 / 255, green: 0x62 / 255, blue: 0xFF / 255)
+        case .slack: Color(red: 0x61 / 255, green: 0x1F / 255, blue: 0x69 / 255)
         }
     }
 
@@ -36,6 +40,7 @@ enum SendTarget: String, CaseIterable, Identifiable {
         switch self {
         case .claude: ClaudeSpark().frame(width: 15, height: 15)
         case .codex: CodexPrompt().frame(width: 15, height: 15)
+        case .slack: Image(systemName: "number").frame(width: 15, height: 15)
         }
     }
 

@@ -4,13 +4,13 @@ Point at what's wrong, say why, hand it to Claude.
 
 ![Two annotations sent to Claude as one image, with no extra prompt, fix the title and album artwork](docs/demo.gif)
 
-Show & Tell is a macOS menu bar app for giving visual feedback to Claude Code. Press a shortcut and it captures the front window; click to drop numbered pins or drag to draw boxes, and write a note for each. Copy & Open Claude copies one image and brings Claude to the front to paste it into (or Codex, chosen in Settings): the screenshot with its markers, and the numbered notes underneath.
+Show & Tell is a macOS menu bar app for giving visual feedback to Claude Code. Press a shortcut and it captures the front window; click to drop numbered pins or drag to draw boxes, and write a note for each. Copy & Open copies the marked-up screenshot and notes as one image and brings Claude, Codex, or Slack to the front so you can paste it. Use the chevron beside the button to change the destination while annotating. Your choice is saved for future captures.
 
 ## Install
 
 Download the latest `ShowAndTell-x.y.z.dmg` from [Releases](https://github.com/oralart-infra/show-and-tell/releases/latest), open it and drag Show & Tell to Applications. It updates itself.
 
-Requires macOS 26.4 and the [Claude desktop app](https://claude.ai/download), or the Codex app if you choose to send there in Settings. On first launch Show & Tell asks for:
+Requires macOS 26.4. Copy & Open uses the desktop app for your chosen destination. On first launch Show & Tell asks for:
 
 - **Screen Recording**, to capture the front window or record the screen.
 - **Accessibility**, to find the front window and put the cursor in Claude's or Codex's message box.
@@ -26,7 +26,7 @@ Requires macOS 26.4 and the [Claude desktop app](https://claude.ai/download), or
 | Marker size | − and + |
 | Delete a marker | Select it, then ⌫ |
 | Older / newer capture | , and . |
-| Copy and switch to Claude or Codex (then paste with ⌘V) | ⌘↩ |
+| Copy and switch to the selected app (then paste with ⌘V) | ⌘↩ |
 | Copy the annotated image | ⌘C |
 | Close and save | Esc, or click outside the screenshot |
 | Close without saving | ⌘⌫ |

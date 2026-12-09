@@ -21,6 +21,7 @@ struct HistoryPosition {
 struct OverlayToolbar: View {
     @Binding var style: MarkerStyle
     @AppStorage(SendTarget.defaultsKey) private var sendTarget = SendTarget.claude
+    @State private var isChoosingTarget = false
     let history: HistoryPosition
     let onNavigate: (Int) -> Void
     let onCopy: () -> Void
@@ -48,9 +49,41 @@ struct OverlayToolbar: View {
             #if DEBUG
             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { DemoTake.sendButton = $0 }
             #endif
+            destinationPicker
         }
         .padding(8)
         .glassEffect(.regular, in: .capsule)
+    }
+
+    private var destinationPicker: some View {
+        HStack(spacing: 4) {
+            Button {
+                withAnimation(.easeOut(duration: 0.18)) { isChoosingTarget.toggle() }
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .rotationEffect(.degrees(isChoosingTarget ? 180 : 0))
+                    .frame(width: 26, height: 30)
+                    .contentShape(Capsule())
+                    .hoverHighlight(in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isChoosingTarget ? "Hide destinations" : "Choose Copy & Open destination")
+            .tooltip("Change Copy & Open destination")
+
+            if isChoosingTarget {
+                ForEach(SendTarget.allCases) { target in
+                    Button {
+                        sendTarget = target
+                        withAnimation(.easeOut(duration: 0.18)) { isChoosingTarget = false }
+                    } label: {
+                        Text(target.title)
+                    }
+                    .buttonStyle(CapsuleButtonStyle(isProminent: target == sendTarget, tint: target.tint))
+                    .accessibilityAddTraits(target == sendTarget ? .isSelected : [])
+                }
+            }
+        }
     }
 }
 
@@ -116,7 +149,6 @@ private struct PageDots: View {
 /// A dot showing the current marker colour and size; clicking it opens the swatches and size dots beside it.
 private struct StyleControls: View {
     @Binding var style: MarkerStyle
-    @AppStorage(SendTarget.defaultsKey) private var sendTarget = SendTarget.claude
     @State private var isExpanded = false
 
     var body: some View {

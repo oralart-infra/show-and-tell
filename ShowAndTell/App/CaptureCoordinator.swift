@@ -208,7 +208,7 @@ final class CaptureCoordinator {
     }
 
     /// Where a capture goes when the overlay closes. It's always kept in Recent as well.
-    /// `chat` copies it and brings Claude or Codex, as chosen in Settings, to the front to paste it into.
+    /// `chat` copies it and brings the selected app to the front to paste it into.
     private enum Destination {
         case recent, chat, clipboard
     }
@@ -222,6 +222,7 @@ final class CaptureCoordinator {
         demoIsSending = destination == .chat
         #endif
         let screen = panel?.screen
+        let sendTarget = SendTarget.current
         // Close first so the overlay is gone the moment you press the button; render once it's off screen.
         dismiss()
         // Copy sounds and shows the moment you press it; the image follows once rendered.
@@ -239,7 +240,7 @@ final class CaptureCoordinator {
             case .recent: break
             case .chat:
                 Clipboard.copy(png: png)
-                AppActivator.activate(SendTarget.current)
+                AppActivator.activate(sendTarget)
             case .clipboard: Clipboard.copy(png: png)
             }
             CaptureStore.shared.save(session, png: png)

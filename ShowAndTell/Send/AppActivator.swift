@@ -1,16 +1,18 @@
 import AppKit
 import ApplicationServices
 
-/// Switches to Claude or Codex for the user to paste the copied image.
+/// Switches to the chosen desktop app for the user to paste the copied image.
 enum AppActivator {
     /// Brings the app's window to the front as it is, launching the app if it isn't running, and puts the cursor in
-    /// the chat's message box so ⌘V pastes there.
+    /// the message box in Claude or Codex so ⌘V pastes there.
     static func activate(_ target: SendTarget) {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: target.bundleID) else { return }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         NSWorkspace.shared.openApplication(at: url, configuration: configuration)
-        Task { await focusMessageBox(of: target) }
+        if target != .slack {
+            Task { await focusMessageBox(of: target) }
+        }
     }
 
     private static func focusMessageBox(of target: SendTarget) async {
