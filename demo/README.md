@@ -9,15 +9,15 @@ One-time setup (from the Show & Tell repository, with the destination not yet cr
 ```sh
 mkdir ../snapback-demo
 cp demo/player/index.html ../snapback-demo/index.html
-cp demo/AGENTS.md ../snapback-demo/CLAUDE.md
+cp demo/AGENTS.md ../snapback-demo/AGENTS.md
 git -C ../snapback-demo init
-git -C ../snapback-demo add index.html CLAUDE.md
+git -C ../snapback-demo add index.html AGENTS.md
 git -C ../snapback-demo commit -m "Add demo baseline"
 scripts/dev.sh
 scripts/record-demo.sh player --serve
 ```
 
-The setup copies [AGENTS.md](AGENTS.md) into the separate demo checkout as `CLAUDE.md` so Claude loads it. It keeps replies to one sentence and tells Claude to leave the browser closed. Select `../snapback-demo` as the folder in Claude. For readable notes in Claude’s image preview, set **Settings → Exported image → Annotation text size** to **Extra large**. Leave the server running, then in another terminal:
+The demo’s [AGENTS.md](AGENTS.md) asks Claude to reply in one sentence and leave the browser closed. Select `../snapback-demo` as the folder in Claude. For readable notes in Claude’s image preview, set **Settings → Exported image → Annotation text size** to **Extra large**. Leave the server running, then in another terminal:
 
 ```sh
 scripts/record-demo.sh player
