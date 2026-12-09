@@ -20,8 +20,8 @@ struct HistoryPosition {
 /// History arrows, marker colour and size, Copy and Copy & Open, under the screenshot. Closing is done by clicking the background.
 struct OverlayToolbar: View {
     @Binding var style: MarkerStyle
-    @AppStorage(SendTarget.defaultsKey) private var sendTarget = SendTarget.claude
-    @State private var isChoosingTarget = false
+    let sendTarget: SendTarget
+    @Binding var isChoosingTarget: Bool
     let history: HistoryPosition
     let onNavigate: (Int) -> Void
     let onCopy: () -> Void
@@ -56,34 +56,57 @@ struct OverlayToolbar: View {
     }
 
     private var destinationPicker: some View {
-        HStack(spacing: 4) {
-            Button {
-                withAnimation(.easeOut(duration: 0.18)) { isChoosingTarget.toggle() }
-            } label: {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .rotationEffect(.degrees(isChoosingTarget ? 180 : 0))
-                    .frame(width: 26, height: 30)
-                    .contentShape(Capsule())
-                    .hoverHighlight(in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isChoosingTarget ? "Hide destinations" : "Choose Copy & Open destination")
-            .tooltip("Change Copy & Open destination")
+        Button { isChoosingTarget.toggle() } label: {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 10, weight: .semibold))
+                .frame(width: 26, height: 30)
+                .contentShape(Capsule())
+                .hoverHighlight(in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Choose Copy & Open destination")
+        .tooltip("Change Copy & Open destination")
+        .anchorPreference(key: DestinationPickerAnchor.self, value: .bounds) { $0 }
+    }
+}
 
-            if isChoosingTarget {
-                ForEach(SendTarget.allCases) { target in
-                    Button {
-                        sendTarget = target
-                        withAnimation(.easeOut(duration: 0.18)) { isChoosingTarget = false }
-                    } label: {
+struct DestinationPickerAnchor: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
+struct DestinationDropdown: View {
+    @Binding var selection: SendTarget
+    let onDismiss: () -> Void
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ForEach(SendTarget.allCases) { target in
+                Button {
+                    selection = target
+                    onDismiss()
+                } label: {
+                    HStack(spacing: 8) {
+                        target.icon
                         Text(target.title)
+                        Spacer()
+                        Image(systemName: "checkmark")
+                            .font(.caption.weight(.semibold))
+                            .opacity(target == selection ? 1 : 0)
+                            .accessibilityHidden(true)
                     }
-                    .buttonStyle(CapsuleButtonStyle(isProminent: target == sendTarget, tint: target.tint))
-                    .accessibilityAddTraits(target == sendTarget ? .isSelected : [])
+                    .frame(width: 108)
                 }
+                .buttonStyle(CapsuleButtonStyle(isProminent: true, tint: target.tint))
+                .accessibilityAddTraits(target == selection ? .isSelected : [])
             }
         }
+        .padding(6)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+        .shadow(color: .black.opacity(0.24), radius: 12, y: 4)
     }
 }
 

@@ -14,6 +14,8 @@ struct OverlayView: View {
     /// An unsaved new capture sits before the newest in Recent, so . can go back to it.
     let hasDraft: Bool
 
+    @AppStorage(SendTarget.defaultsKey) private var sendTarget = SendTarget.claude
+    @State private var isChoosingTarget = false
     @State private var hoveredID: UUID?
     @State private var hoveredCorner: Marker.Corner?
     @State private var hoveredCrop = false
@@ -88,7 +90,8 @@ struct OverlayView: View {
                     RecordingTimeline(session: session, recording: recording, isCropping: $isCropping)
                         .frame(width: timelineWidth)
                 }
-                OverlayToolbar(style: $session.style, history: historyPosition,
+                OverlayToolbar(style: $session.style, sendTarget: sendTarget, isChoosingTarget: $isChoosingTarget,
+                               history: historyPosition,
                                onNavigate: onNavigate, onCopy: onCopy, onSend: onSend)
             }
             .onGeometryChange(for: CGFloat.self, of: \.size.height) { controlsHeight = $0 }
@@ -99,6 +102,20 @@ struct OverlayView: View {
         .frame(width: screenSize.width, height: screenSize.height, alignment: .topLeading)
         .ignoresSafeArea()
         .tooltipLayer()
+        .overlayPreferenceValue(DestinationPickerAnchor.self) { anchor in
+            if isChoosingTarget, let anchor {
+                GeometryReader { proxy in
+                    let trigger = proxy[anchor]
+                    ZStack(alignment: .topLeading) {
+                        Color.clear.contentShape(Rectangle()).onTapGesture { isChoosingTarget = false }
+                        DestinationDropdown(selection: $sendTarget) { isChoosingTarget = false }
+                            .fixedSize()
+                            // Keep the dropdown above the chevron, inside the overlay window.
+                            .frame(width: trigger.maxX, height: trigger.minY - 10, alignment: .bottomTrailing)
+                    }
+                }
+            }
+        }
         #if DEBUG
         .onChange(of: imageRect, initial: true) {
             DemoTake.shown = .init(rect: imageRect, zoom: zoom, screen: session.capture.screen.frame)
@@ -258,9 +275,11 @@ struct OverlayView: View {
         focus = .canvas
     }
 
-    /// Esc leaves cropping, then closes the selected marker's note popup (even mid-typing), then closes.
+    /// Esc dismisses the destination dropdown, crop mode, or the selected note before closing the overlay.
     private func escape() {
-        if isCropping {
+        if isChoosingTarget {
+            isChoosingTarget = false
+        } else if isCropping {
             isCropping = false
         } else if session.selectedID != nil {
             select(nil)
