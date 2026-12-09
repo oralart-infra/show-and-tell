@@ -26,7 +26,7 @@ enum SendTarget: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The destination's accent in the dropdown.
+    /// The destination's accent in the toolbar and dropdown.
     var tint: Color {
         switch self {
         case .claude: Color(red: 0xD9 / 255, green: 0x77 / 255, blue: 0x57 / 255)
@@ -44,7 +44,8 @@ enum SendTarget: String, CaseIterable, Identifiable {
         }
         return Image(asset)
             .resizable()
-            .frame(width: 18, height: 18)
+            .scaledToFit()
+            .frame(width: 17, height: 17)
             .accessibilityHidden(true)
     }
 

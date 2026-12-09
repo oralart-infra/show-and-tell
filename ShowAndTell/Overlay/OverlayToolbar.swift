@@ -48,7 +48,7 @@ struct OverlayToolbar: View {
     }
 
     private var sendControl: some View {
-        let ink = Color(nsColor: .textBackgroundColor)
+        let surface = Color(nsColor: .windowBackgroundColor)
 
         return HStack(spacing: 0) {
             Button(action: onSend) {
@@ -57,7 +57,7 @@ struct OverlayToolbar: View {
                     .padding(.horizontal, 14)
                     .frame(height: 34)
                     .contentShape(Rectangle())
-                    .hoverHighlight(in: Rectangle(), color: ink)
+                    .hoverHighlight(in: Rectangle())
             }
             .tooltip("Copy the annotated image and switch to \(sendTarget.title) to paste it (⌘V)", shortcut: KeyboardShortcuts.Name.send.symbols)
             #if DEBUG
@@ -69,9 +69,9 @@ struct OverlayToolbar: View {
                     .font(.system(size: 10, weight: .semibold))
                     .frame(width: 34, height: 34)
                     .contentShape(Rectangle())
-                    .hoverHighlight(in: Rectangle(), color: ink)
+                    .hoverHighlight(in: Rectangle())
                     .overlay(alignment: .leading) {
-                        Rectangle().fill(ink.opacity(0.25)).frame(width: 1, height: 18)
+                        Rectangle().fill(.primary.opacity(0.25)).frame(width: 1, height: 18)
                             .allowsHitTesting(false)
                     }
             }
@@ -80,8 +80,12 @@ struct OverlayToolbar: View {
             .anchorPreference(key: DestinationPickerAnchor.self, value: .bounds) { $0 }
         }
         .buttonStyle(.plain)
-        .foregroundStyle(ink)
-        .background(Color(nsColor: .labelColor), in: Capsule())
+        .foregroundStyle(.primary)
+        .background(surface.mix(with: sendTarget.tint, by: 0.23), in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(surface.mix(with: sendTarget.tint, by: 0.44))
+                .allowsHitTesting(false)
+        }
         .clipShape(Capsule())
     }
 }
@@ -298,19 +302,18 @@ struct CapsuleButtonStyle: ButtonStyle {
 
 extension View {
     /// A faint backdrop in `shape` while the pointer is over the view.
-    func hoverHighlight(in shape: some Shape, color: Color = .primary) -> some View {
-        modifier(HoverHighlight(shape: AnyShape(shape), color: color))
+    func hoverHighlight(in shape: some Shape) -> some View {
+        modifier(HoverHighlight(shape: AnyShape(shape)))
     }
 }
 
 private struct HoverHighlight: ViewModifier {
     let shape: AnyShape
-    let color: Color
     @State private var isHovering = false
 
     func body(content: Content) -> some View {
         content
-            .background(shape.fill(color.opacity(isHovering ? 0.1 : 0)))
+            .background(shape.fill(Color.primary.opacity(isHovering ? 0.1 : 0)))
             .onHover { isHovering = $0 }
             .animation(.easeOut(duration: 0.12), value: isHovering)
     }
