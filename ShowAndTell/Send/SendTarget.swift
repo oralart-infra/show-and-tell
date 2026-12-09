@@ -26,7 +26,7 @@ enum SendTarget: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The Copy & Open button's fill.
+    /// The destination's accent in the dropdown.
     var tint: Color {
         switch self {
         case .claude: Color(red: 0xD9 / 255, green: 0x77 / 255, blue: 0x57 / 255)

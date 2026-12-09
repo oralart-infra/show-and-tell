@@ -41,32 +41,48 @@ struct OverlayToolbar: View {
             }
             .buttonStyle(CapsuleButtonStyle())
             .tooltip("Copy the annotated image", shortcut: KeyboardShortcuts.Name.copy.symbols)
-            Button(action: onSend) {
-                Label { Text("Copy & Open \(sendTarget.title)") } icon: { sendTarget.icon }
-            }
-            .buttonStyle(CapsuleButtonStyle(isProminent: true, tint: sendTarget.tint))
-            .tooltip("Copy the annotated image and switch to \(sendTarget.title) to paste it (⌘V)", shortcut: KeyboardShortcuts.Name.send.symbols)
-            #if DEBUG
-            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { DemoTake.sendButton = $0 }
-            #endif
-            destinationPicker
+            sendControl
         }
         .padding(8)
         .glassEffect(.regular, in: .capsule)
     }
 
-    private var destinationPicker: some View {
-        Button { isChoosingTarget.toggle() } label: {
-            Image(systemName: "chevron.down")
-                .font(.system(size: 10, weight: .semibold))
-                .frame(width: 26, height: 30)
-                .contentShape(Capsule())
-                .hoverHighlight(in: Capsule())
+    private var sendControl: some View {
+        let ink = Color(nsColor: .textBackgroundColor)
+
+        return HStack(spacing: 0) {
+            Button(action: onSend) {
+                Label { Text("Copy & Open \(sendTarget.title)") } icon: { sendTarget.icon }
+                    .font(.body.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .frame(height: 34)
+                    .contentShape(Rectangle())
+                    .hoverHighlight(in: Rectangle(), color: ink)
+            }
+            .tooltip("Copy the annotated image and switch to \(sendTarget.title) to paste it (⌘V)", shortcut: KeyboardShortcuts.Name.send.symbols)
+            #if DEBUG
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { DemoTake.sendButton = $0 }
+            #endif
+
+            Button { isChoosingTarget.toggle() } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
+                    .hoverHighlight(in: Rectangle(), color: ink)
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill(ink.opacity(0.25)).frame(width: 1, height: 18)
+                            .allowsHitTesting(false)
+                    }
+            }
+            .accessibilityLabel("Choose Copy & Open destination")
+            .tooltip("Change Copy & Open destination")
+            .anchorPreference(key: DestinationPickerAnchor.self, value: .bounds) { $0 }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Choose Copy & Open destination")
-        .tooltip("Change Copy & Open destination")
-        .anchorPreference(key: DestinationPickerAnchor.self, value: .bounds) { $0 }
+        .foregroundStyle(ink)
+        .background(Color(nsColor: .labelColor), in: Capsule())
+        .clipShape(Capsule())
     }
 }
 
@@ -100,7 +116,8 @@ struct DestinationDropdown: View {
                     }
                     .frame(width: 108)
                 }
-                .buttonStyle(CapsuleButtonStyle(isProminent: true, tint: target.tint))
+                .buttonStyle(CapsuleButtonStyle())
+                .background(target.tint.opacity(0.18), in: Capsule())
                 .accessibilityAddTraits(target == selection ? .isSelected : [])
             }
         }
@@ -240,19 +257,17 @@ private struct StyleControls: View {
     }
 }
 
-/// A capsule button that lightens on hover and darkens when pressed. The prominent one is filled with `tint`.
+/// A capsule button that lightens on hover and darkens when pressed.
 struct CapsuleButtonStyle: ButtonStyle {
     var isProminent = false
-    var tint = Color.accentColor
 
     func makeBody(configuration: Configuration) -> some View {
-        StyledButton(configuration: configuration, isProminent: isProminent, tint: tint)
+        StyledButton(configuration: configuration, isProminent: isProminent)
     }
 
     private struct StyledButton: View {
         let configuration: ButtonStyleConfiguration
         let isProminent: Bool
-        let tint: Color
         @Environment(\.isEnabled) private var isEnabled
         @State private var isHovering = false
 
@@ -274,7 +289,7 @@ struct CapsuleButtonStyle: ButtonStyle {
         private var fill: AnyShapeStyle {
             if isProminent {
                 let lift = configuration.isPressed ? -0.08 : (isHovering ? 0.1 : 0)
-                return AnyShapeStyle(tint.mix(with: lift >= 0 ? .white : .black, by: abs(lift)))
+                return AnyShapeStyle(Color.accentColor.mix(with: lift >= 0 ? .white : .black, by: abs(lift)))
             }
             return AnyShapeStyle(Color.primary.opacity(configuration.isPressed ? 0.18 : (isHovering ? 0.13 : 0.07)))
         }
@@ -283,18 +298,19 @@ struct CapsuleButtonStyle: ButtonStyle {
 
 extension View {
     /// A faint backdrop in `shape` while the pointer is over the view.
-    func hoverHighlight(in shape: some Shape) -> some View {
-        modifier(HoverHighlight(shape: AnyShape(shape)))
+    func hoverHighlight(in shape: some Shape, color: Color = .primary) -> some View {
+        modifier(HoverHighlight(shape: AnyShape(shape), color: color))
     }
 }
 
 private struct HoverHighlight: ViewModifier {
     let shape: AnyShape
+    let color: Color
     @State private var isHovering = false
 
     func body(content: Content) -> some View {
         content
-            .background(shape.fill(Color.primary.opacity(isHovering ? 0.1 : 0)))
+            .background(shape.fill(color.opacity(isHovering ? 0.1 : 0)))
             .onHover { isHovering = $0 }
             .animation(.easeOut(duration: 0.12), value: isHovering)
     }
