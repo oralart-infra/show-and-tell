@@ -26,6 +26,7 @@ struct OverlayToolbar: View {
     let onNavigate: (Int) -> Void
     let onCopy: () -> Void
     let onSend: () -> Void
+    var onCaptureSelf: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 10) {
@@ -42,6 +43,21 @@ struct OverlayToolbar: View {
             .buttonStyle(CapsuleButtonStyle())
             .tooltip("Copy the annotated image", shortcut: KeyboardShortcuts.Name.copy.symbols)
             sendControl
+            #if DEBUG
+            if let onCaptureSelf {
+                Divider().frame(height: 22)
+                Button(action: onCaptureSelf) {
+                    Image(systemName: "camera")
+                        .font(.system(size: 13, weight: .medium))
+                        .frame(width: 30, height: 30)
+                        .contentShape(Circle())
+                        .hoverHighlight(in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Capture this overlay")
+                .tooltip("Capture this overlay")
+            }
+            #endif
         }
         .padding(8)
         .glassEffect(.regular, in: .capsule)

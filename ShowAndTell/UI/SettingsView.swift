@@ -55,11 +55,10 @@ struct SettingsView: View {
                         Text(size.title).tag(size)
                     }
                 }
-                KeyboardShortcuts.Recorder("Capture open overlay", name: .captureSelf, onChange: KeyboardShortcuts.Name.captureSelf.takeShortcut)
             } header: {
-                Text("Dev build")
+                Text("Exported image (dev build)")
             } footer: {
-                Text("Annotation text size controls the numbered notes below the screenshot. Capture open overlay screenshots Show & Tell itself while annotating so you can mark up its own UI.")
+                Text("Controls the numbered notes below the screenshot when you copy an image.")
             }
             #endif
 

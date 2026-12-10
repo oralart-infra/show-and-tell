@@ -92,7 +92,8 @@ struct OverlayView: View {
                 }
                 OverlayToolbar(style: $session.style, sendTarget: sendTarget, isChoosingTarget: $isChoosingTarget,
                                history: historyPosition,
-                               onNavigate: onNavigate, onCopy: onCopy, onSend: onSend)
+                               onNavigate: onNavigate, onCopy: onCopy, onSend: onSend,
+                               onCaptureSelf: captureSelf)
             }
             .onGeometryChange(for: CGFloat.self, of: \.size.height) { controlsHeight = $0 }
             // Centred by layout rather than a measured offset, so it stays centred while the toolbar grows.
@@ -119,9 +120,6 @@ struct OverlayView: View {
         #if DEBUG
         .onChange(of: imageRect, initial: true) {
             DemoTake.shown = .init(rect: imageRect, zoom: zoom, screen: session.capture.screen.frame)
-        }
-        .onGlobalKeyboardShortcut(.captureSelf, type: .keyDown) {
-            CaptureCoordinator.shared.captureOverlay(from: session)
         }
         #endif
         .background {
@@ -451,6 +449,14 @@ struct OverlayView: View {
         let captures = CaptureStore.shared.captures
         return HistoryPosition(index: session.savedID.flatMap { id in captures.firstIndex { $0.id == id } }, count: captures.count,
                                hasDraft: hasDraft)
+    }
+
+    private var captureSelf: (() -> Void)? {
+        #if DEBUG
+        { CaptureCoordinator.shared.captureOverlay(from: session) }
+        #else
+        nil
+        #endif
     }
 
     // MARK: Placement
