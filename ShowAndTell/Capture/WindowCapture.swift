@@ -62,7 +62,7 @@ enum WindowCapture {
 
         let filter = SCContentFilter(display: display, excludingWindows: [])
         let config = SCScreenshotConfiguration()
-        let scale = CGFloat(filter.pointPixelScale)
+        let scale = filter.pointPixelScale > 0 ? CGFloat(filter.pointPixelScale) : screen.backingScaleFactor
         config.showsCursor = false
         config.dynamicRange = .sdr
 

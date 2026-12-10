@@ -120,6 +120,9 @@ struct OverlayView: View {
         .onChange(of: imageRect, initial: true) {
             DemoTake.shown = .init(rect: imageRect, zoom: zoom, screen: session.capture.screen.frame)
         }
+        .onGlobalKeyboardShortcut(.captureSelf, type: .keyDown) {
+            CaptureCoordinator.shared.captureOverlay(from: session)
+        }
         #endif
         .background {
             // Invisible buttons for keys whose meaning depends on whether a note is being typed in.
@@ -137,10 +140,6 @@ struct OverlayView: View {
                     .disabled(focus == .note && KeyboardShortcuts.getShortcut(for: .discard) == .init(.delete, modifiers: .command))
                 Button("", action: onSend).globalKeyboardShortcut(.send)
                 Button("", action: onCopy).globalKeyboardShortcut(.copy)
-                #if DEBUG
-                Button("", action: { CaptureCoordinator.shared.captureOverlay(from: session) })
-                    .globalKeyboardShortcut(.captureSelf)
-                #endif
             }
             .opacity(0)
             .accessibilityHidden(true)
