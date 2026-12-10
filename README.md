@@ -4,7 +4,7 @@ Point at what's wrong, say why, hand it to Claude.
 
 ![Two annotations sent to Claude as one image, with no extra prompt, fix the title and album artwork](docs/demo.gif)
 
-Show & Tell is a macOS menu bar app for giving visual feedback to Claude Code. Press a shortcut and it captures the front window; click to drop numbered pins or drag to draw boxes, and write a note for each. Copy & Open copies the marked-up screenshot and notes as one image and brings Claude, Codex, or Slack to the front so you can paste it. Use the chevron beside the button to change the destination while annotating. Your choice is saved for future captures.
+Show & Tell is a macOS menu bar app for giving visual feedback to Claude Code. Press a shortcut and it captures the front window; click to drop numbered pins or drag to draw boxes, and write a note for each. Copy & Open copies the marked-up screenshot and notes as one image and brings Claude, Codex, T3 Code, or Slack to the front so you can paste it. Use the chevron beside the button to change the destination while annotating. Your choice is saved for future captures.
 
 ## Install
 
@@ -13,7 +13,7 @@ Download the latest `ShowAndTell-x.y.z.dmg` from [Releases](https://github.com/o
 Requires macOS 26.4. Copy & Open uses the desktop app for your chosen destination. On first launch Show & Tell asks for:
 
 - **Screen Recording**, to capture the front window or record the screen.
-- **Accessibility**, to find the front window and put the cursor in Claude's or Codex's message box.
+- **Accessibility**, to find the front window and put the cursor in Claude's, Codex's, or T3 Code's message box.
 
 ## Use
 

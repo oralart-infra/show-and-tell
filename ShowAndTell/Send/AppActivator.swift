@@ -4,7 +4,7 @@ import ApplicationServices
 /// Switches to the chosen desktop app for the user to paste the copied image.
 enum AppActivator {
     /// Brings the app's window to the front as it is, launching the app if it isn't running, and puts the cursor in
-    /// the message box in Claude or Codex so ⌘V pastes there.
+    /// the message box in Claude, Codex, or T3 Code so ⌘V pastes there.
     static func activate(_ target: SendTarget) {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: target.bundleID) else { return }
         let configuration = NSWorkspace.OpenConfiguration()
@@ -20,7 +20,7 @@ enum AppActivator {
             if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == target.bundleID,
                let app = NSRunningApplication.runningApplications(withBundleIdentifier: target.bundleID).first {
                 let application = AXUIElementCreateApplication(app.processIdentifier)
-                // Claude and Codex are Electron apps: its web content only appears to Accessibility once asked for.
+                // Claude, Codex, and T3 Code are Electron apps: their web content only appears to Accessibility once asked for.
                 AXUIElementSetAttributeValue(application, "AXManualAccessibility" as CFString, kCFBooleanTrue)
                 if let box = messageBox(in: application) {
                     AXUIElementSetAttributeValue(box, kAXFocusedAttribute as CFString, kCFBooleanTrue)
