@@ -51,6 +51,36 @@ enum WindowCapture {
         )
     }
 
+    #if DEBUG
+    /// Captures everything currently shown on `screen`, including Show & Tell's own open overlay.
+    static func captureDisplay(of screen: NSScreen) async throws -> CapturedWindow {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let displayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+        guard let display = content.displays.first(where: { $0.displayID == displayID }) ?? content.displays.first else {
+            throw NoFrontWindow()
+        }
+
+        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let config = SCScreenshotConfiguration()
+        let scale = CGFloat(filter.pointPixelScale)
+        config.showsCursor = false
+        config.dynamicRange = .sdr
+
+        let output = try await SCScreenshotManager.captureScreenshot(contentFilter: filter, configuration: config)
+        guard let rawImage = output.sdrImage else { throw NoFrontWindow() }
+        let image = try roundingCorners(of: rawImage, radius: 12 * scale)
+        let frame = CGRect(origin: display.frame.origin,
+                           size: CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale))
+        return CapturedWindow(
+            image: image,
+            frame: frame,
+            screen: screen,
+            appName: "Show & Tell",
+            windowTitle: nil
+        )
+    }
+    #endif
+
     /// Round the source once so the overlay, exported shadow and saved capture share its outline.
     private static func roundingCorners(of image: CGImage, radius: CGFloat) throws -> CGImage {
         guard let context = CGContext(

@@ -13,6 +13,10 @@ extension KeyboardShortcuts.Name {
     static let send = Self("send", default: .init(.return, modifiers: .command))
     static let copy = Self("copy", default: .init(.c, modifiers: .command))
     static let discard = Self("discard", default: .init(.delete, modifiers: .command))
+    #if DEBUG
+    /// While annotating (dev build): capture the open overlay itself so Show & Tell's own UI can be annotated.
+    static let captureSelf = Self("captureSelf", default: .init(.s, modifiers: [.command, .shift]))
+    #endif
 
     /// The shortcut as symbols, like "⌘↩", or nil when it's been cleared in Settings.
     var symbols: String? {
@@ -22,7 +26,11 @@ extension KeyboardShortcuts.Name {
     /// Recording a shortcut takes it from whichever other action had it, so one key never does two things.
     func takeShortcut(_ shortcut: KeyboardShortcuts.Shortcut?) {
         guard let shortcut else { return }
-        for name in [Self.capture, .record, .replay, .send, .copy, .discard] where name != self && KeyboardShortcuts.getShortcut(for: name) == shortcut {
+        var all = [Self.capture, .record, .replay, .send, .copy, .discard]
+        #if DEBUG
+        all.append(.captureSelf)
+        #endif
+        for name in all where name != self && KeyboardShortcuts.getShortcut(for: name) == shortcut {
             KeyboardShortcuts.setShortcut(nil, for: name)
         }
     }

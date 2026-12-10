@@ -63,6 +63,32 @@ final class CaptureCoordinator {
         }
     }
 
+    #if DEBUG
+    /// Captures the display showing the open overlay, then opens that screenshot in the overlay so
+    /// Show & Tell's own UI can be annotated and sent as feedback.
+    func captureOverlay(from session: AnnotationSession) {
+        guard let panel, captureTask == nil else { return }
+        let screen = panel.screen ?? session.capture.screen
+        let saves = session.hasChanges && session.isWorthSaving
+        captureTask = Task {
+            defer { if !Task.isCancelled { captureTask = nil } }
+            do {
+                let capture = try await WindowCapture.captureDisplay(of: screen)
+                guard !Task.isCancelled, self.panel != nil else { return }
+                draft = nil
+                present(AnnotationSession(capture: capture))
+                if saves {
+                    await Task.yield()
+                    CaptureStore.shared.save(session, png: FeedbackImage.png(for: session))
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                NSSound.beep()
+            }
+        }
+    }
+    #endif
+
     /// Starts recording the screen, or stops and opens the recording to pick frames from.
     func toggleRecording() {
         let recorder = ScreenRecorder.shared

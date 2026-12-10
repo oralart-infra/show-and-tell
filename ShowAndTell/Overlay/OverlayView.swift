@@ -137,6 +137,10 @@ struct OverlayView: View {
                     .disabled(focus == .note && KeyboardShortcuts.getShortcut(for: .discard) == .init(.delete, modifiers: .command))
                 Button("", action: onSend).globalKeyboardShortcut(.send)
                 Button("", action: onCopy).globalKeyboardShortcut(.copy)
+                #if DEBUG
+                Button("", action: { CaptureCoordinator.shared.captureOverlay(from: session) })
+                    .globalKeyboardShortcut(.captureSelf)
+                #endif
             }
             .opacity(0)
             .accessibilityHidden(true)
