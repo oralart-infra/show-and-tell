@@ -14,7 +14,8 @@ class OverlayToolbar : Border
     public OverlayToolbar(IOverlayActions actions)
     {
         this.actions = actions;
-        Height = 52;
+        // Room for the 36-point buttons inside the padding and border.
+        Height = OverlayWindow.ToolbarHeight;
         CornerRadius = new CornerRadius(26);
         Padding = new Thickness(8);
         Background = Theme.Surface;

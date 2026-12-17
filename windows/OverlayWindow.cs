@@ -33,7 +33,8 @@ record HistoryPosition(int? Index, int Count, bool HasDraft)
 /// selected marker, and the toolbar at the bottom.
 class OverlayWindow : Window
 {
-    private const double ScreenMargin = 32, ToolbarGap = 16, ToolbarHeight = 52;
+    public const double ToolbarHeight = 54;
+    private const double ScreenMargin = 32, ToolbarGap = 16;
 
     private readonly IOverlayActions actions;
     private readonly ScreenArea screen;

@@ -33,12 +33,20 @@ class CopiedToast : Window
             var height = (int)(toast.ActualHeight * screen.Scale);
             Native.SetWindowPos(handle, Native.HwndTopmost, area.X + (area.Width - width) / 2, area.Bottom - area.Height / 5 - height, 0, 0,
                 Native.SwpNoSize | Native.SwpNoActivate);
-            toast.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(150)));
+            // In and out as one animation: a second one on the same property would replace the first.
+            var fade = new DoubleAnimationUsingKeyFrames
+            {
+                KeyFrames =
+                {
+                    new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0.15))),
+                    new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.55))),
+                    new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.85))),
+                },
+            };
+            fade.Completed += (_, _) => toast.Close();
+            toast.BeginAnimation(OpacityProperty, fade);
         };
         toast.Show();
-        var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(300)) { BeginTime = TimeSpan.FromSeconds(1.55) };
-        fade.Completed += (_, _) => toast.Close();
-        toast.BeginAnimation(OpacityProperty, fade);
     }
 
     private CopiedToast(string message, bool success)
