@@ -23,8 +23,7 @@ static class Program
         app.DispatcherUnhandledException += (_, e) =>
         {
             e.Handled = true;
-            Directory.CreateDirectory(CaptureStore.AppFolder);
-            File.AppendAllText(Path.Combine(CaptureStore.AppFolder, "errors.txt"), $"{DateTime.Now:s} {e.Exception}\n\n");
+            File.AppendAllText(AppPaths.File("errors.txt"), $"{DateTime.Now:s} {e.Exception}\n\n");
             Coordinator.Shared.Discard();
         };
 
@@ -100,8 +99,16 @@ static class Program
     {
         var path = CaptureStore.ThumbnailOf(saved.Id);
         if (!File.Exists(path)) return null;
-        using var image = Drawing.Image.FromFile(path);
-        var scale = Math.Min(32.0 / image.Height, 64.0 / image.Width);
-        return new Drawing.Bitmap(image, Math.Max((int)(image.Width * scale), 1), Math.Max((int)(image.Height * scale), 1));
+        try
+        {
+            using var image = Drawing.Image.FromFile(path);
+            var scale = Math.Min(32.0 / image.Height, 64.0 / image.Width);
+            return new Drawing.Bitmap(image, Math.Max((int)(image.Width * scale), 1), Math.Max((int)(image.Height * scale), 1));
+        }
+        catch (OutOfMemoryException)
+        {
+            // GDI+'s way of saying the file isn't an image it can read: the row goes without a picture.
+            return null;
+        }
     }
 }

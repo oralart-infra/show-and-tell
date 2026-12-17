@@ -46,7 +46,14 @@ class HistoryWindow : Window
     private UIElement Card(SavedCapture saved)
     {
         var thumbnail = new Image { Height = 150, Stretch = Stretch.Uniform };
-        if (File.Exists(CaptureStore.ThumbnailOf(saved.Id))) thumbnail.Source = Images.Load(CaptureStore.ThumbnailOf(saved.Id));
+        try
+        {
+            if (File.Exists(CaptureStore.ThumbnailOf(saved.Id))) thumbnail.Source = Images.Load(CaptureStore.ThumbnailOf(saved.Id));
+        }
+        catch (Exception error) when (error is NotSupportedException or FileFormatException or IOException)
+        {
+            // A damaged thumbnail leaves the card without a picture; the capture itself may still open.
+        }
         RenderOptions.SetBitmapScalingMode(thumbnail, BitmapScalingMode.HighQuality);
         var stack = new StackPanel { Width = 220 };
         stack.Children.Add(new Border { Child = thumbnail, Background = Theme.Overlay(0.05), CornerRadius = new CornerRadius(10), Padding = new Thickness(6) });

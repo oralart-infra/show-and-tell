@@ -18,16 +18,12 @@ record SendTarget(string Id, string Title, string ProcessPrefix, string BoxClass
 
     public static readonly SendTarget[] All = [T3Code, Slack];
 
-    private static readonly string CurrentFile = Path.Combine(CaptureStore.AppFolder, "send-target.txt");
+    private static string CurrentFile => AppPaths.File("send-target.txt");
 
     public static SendTarget Current
     {
         get => File.Exists(CurrentFile) && All.FirstOrDefault(target => target.Id == File.ReadAllText(CurrentFile).Trim()) is { } saved ? saved : T3Code;
-        set
-        {
-            Directory.CreateDirectory(CaptureStore.AppFolder);
-            File.WriteAllText(CurrentFile, value.Id);
-        }
+        set => AppPaths.WriteAllText(CurrentFile, value.Id);
     }
 
     public BitmapSource IconImage

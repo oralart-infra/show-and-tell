@@ -11,7 +11,8 @@ record SavedMarker(MarkerKind Kind, Rect Rect, string Note);
 record SavedStyle(Tint Tint, int Size);
 
 /// A capture on disk, in the Mac app's `capture.json` format.
-record SavedCapture(Guid Id, DateTime Date, string AppName, string? WindowTitle, Rect Frame, SavedMarker[] Markers, SavedStyle Style)
+/// `Style` is missing from captures the Mac app saved before marker styles existed.
+record SavedCapture(Guid Id, DateTime Date, string AppName, string? WindowTitle, Rect Frame, SavedMarker[] Markers, SavedStyle? Style)
 {
     [JsonIgnore]
     public string DisplayDate => Date.ToLocalTime() is var local && local.Date == DateTime.Today ? $"{local:t}" : $"{local:d MMM}, {local:t}";
@@ -23,9 +24,7 @@ static class CaptureStore
 {
     private const int Limit = 20;
 
-    public static readonly string AppFolder =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Show & Tell");
-    private static readonly string Root = Path.Combine(AppFolder, "Captures");
+    private static readonly string Root = Path.Combine(AppPaths.Folder, "Captures");
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -53,7 +52,7 @@ static class CaptureStore
         if (!File.Exists(window)) File.WriteAllBytes(window, Images.Png(session.Capture.Image));
         var shrink = Math.Min(480.0 / Math.Max(sent.PixelWidth, sent.PixelHeight), 1);
         File.WriteAllBytes(ThumbnailOf(id), Images.Png(new TransformedBitmap(sent, new ScaleTransform(shrink, shrink))));
-        File.WriteAllText(Path.Combine(folder, "capture.json"), JsonSerializer.Serialize(saved, Json));
+        AppPaths.WriteAllText(Path.Combine(folder, "capture.json"), JsonSerializer.Serialize(saved, Json));
 
         if (index >= 0) Captures[index] = saved;
         else Captures.Insert(0, saved);
@@ -65,7 +64,7 @@ static class CaptureStore
         new CapturedWindow(Images.Load(Path.Combine(FolderOf(saved.Id), "window.png")), saved.Frame, saved.AppName, saved.WindowTitle),
         saved.Id,
         saved.Markers.Select(marker => new Marker(marker.Kind, marker.Rect, marker.Note)),
-        new MarkerStyle(saved.Style.Tint, (MarkerSize)saved.Style.Size));
+        saved.Style is { } style ? new MarkerStyle(style.Tint, (MarkerSize)style.Size) : MarkerStyle.LastUsed);
 
     public static void Delete(Guid id)
     {
@@ -76,13 +75,26 @@ static class CaptureStore
     public static string FolderOf(Guid id) => Path.Combine(Root, id.ToString().ToUpperInvariant());
     public static string ThumbnailOf(Guid id) => Path.Combine(FolderOf(id), "thumbnail.png");
 
+    /// Each capture on its own, so a damaged one is left out instead of keeping the rest from loading.
+    /// A folder without both files wasn't finished being saved, or is a Mac screen recording, which has no window.png.
     private static List<SavedCapture> Load()
     {
         Directory.CreateDirectory(Root);
-        // A folder without capture.json wasn't finished being saved.
-        return [.. Directory.GetDirectories(Root).Select(folder => Path.Combine(folder, "capture.json")).Where(File.Exists)
-            .Select(file => JsonSerializer.Deserialize<SavedCapture>(File.ReadAllText(file), Json)!)
-            .OrderByDescending(capture => capture.Date)];
+        var captures = new List<SavedCapture>();
+        foreach (var folder in Directory.GetDirectories(Root))
+        {
+            var file = Path.Combine(folder, "capture.json");
+            if (!File.Exists(file) || !File.Exists(Path.Combine(folder, "window.png"))) continue;
+            try
+            {
+                if (JsonSerializer.Deserialize<SavedCapture>(File.ReadAllText(file), Json) is { } capture) captures.Add(capture);
+            }
+            catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException)
+            {
+                // Left out of Recent; its folder stays on disk.
+            }
+        }
+        return [.. captures.OrderByDescending(capture => capture.Date)];
     }
 
     /// `[[x, y], [width, height]]`, as Swift writes a CGRect.
@@ -90,8 +102,9 @@ static class CaptureStore
     {
         public override Rect Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
         {
-            var values = JsonSerializer.Deserialize<double[][]>(ref reader)!;
-            return new Rect(values[0][0], values[0][1], values[1][0], values[1][1]);
+            if (JsonSerializer.Deserialize<double[][]>(ref reader) is not [[var x, var y], [var width, var height]] || width < 0 || height < 0)
+                throw new JsonException("A rect is [[x, y], [width, height]].");
+            return new Rect(x, y, width, height);
         }
 
         public override void Write(Utf8JsonWriter writer, Rect rect, JsonSerializerOptions options) =>

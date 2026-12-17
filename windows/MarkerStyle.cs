@@ -15,17 +15,24 @@ enum MarkerSize { Small = 1, Medium, Large }
 /// so the two always match.
 record MarkerStyle(Tint Tint = Tint.Red, MarkerSize Size = MarkerSize.Medium)
 {
-    private static readonly string LastUsedFile = Path.Combine(CaptureStore.AppFolder, "style.json");
+    private static string LastUsedFile => AppPaths.File("style.json");
 
     /// The style used last, so a new capture starts the way the previous one ended, even after restarting.
     public static MarkerStyle LastUsed
     {
-        get => File.Exists(LastUsedFile) ? JsonSerializer.Deserialize<MarkerStyle>(File.ReadAllText(LastUsedFile)) ?? new() : new();
-        set
+        get
         {
-            Directory.CreateDirectory(CaptureStore.AppFolder);
-            File.WriteAllText(LastUsedFile, JsonSerializer.Serialize(value));
+            try
+            {
+                return File.Exists(LastUsedFile) ? JsonSerializer.Deserialize<MarkerStyle>(File.ReadAllText(LastUsedFile)) ?? new() : new();
+            }
+            catch (JsonException)
+            {
+                // A damaged file starts again from the default style.
+                return new();
+            }
         }
+        set => AppPaths.WriteAllText(LastUsedFile, JsonSerializer.Serialize(value));
     }
 
     [JsonIgnore] public Color Color => ColorOf(Tint);
