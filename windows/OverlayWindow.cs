@@ -127,6 +127,7 @@ class OverlayWindow : Window
     /// Shows a capture, replacing the one on screen when stepping through Recent.
     public void Show(AnnotationSession session, HistoryPosition history)
     {
+        if (this.session != null) canvas.EndDrag();
         this.session = session;
         this.history = history;
         image.Source = session.Capture.Image;
@@ -280,6 +281,8 @@ class OverlayWindow : Window
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var modifiers = Keyboard.Modifiers;
         var typing = bubble?.IsTyping == true;
+        // Undo, Delete or stepping to another capture mid-drag would pull the marker out from under it.
+        canvas.EndDrag();
         e.Handled = true;
         switch (key, modifiers)
         {
@@ -485,12 +488,14 @@ class OverlayWindow : Window
                     var rect = drag.Original!.Rect;
                     var anchor = drag.Corner!.Value.Anchor(rect);
                     var dragged = (drag.Corner.Value.At(rect) + delta).ClampedTo(Session.Bounds);
+                    var width = Math.Max(Math.Abs(dragged.X - anchor.X), 8);
+                    var height = Math.Max(Math.Abs(dragged.Y - anchor.Y), 8);
                     var x = anchor.X < dragged.X ? anchor.X : Math.Min(dragged.X, anchor.X - 8);
                     var y = anchor.Y < dragged.Y ? anchor.Y : Math.Min(dragged.Y, anchor.Y - 8);
-                    Session.Replace(drag.Original with
-                    {
-                        Rect = new Rect(x, y, Math.Max(Math.Abs(dragged.X - anchor.X), 8), Math.Max(Math.Abs(dragged.Y - anchor.Y), 8)),
-                    });
+                    // The smallest box can still poke out past an edge it's dragged against.
+                    x = Math.Clamp(x, 0, Math.Max(Session.Bounds.Width - width, 0));
+                    y = Math.Clamp(y, 0, Math.Max(Session.Bounds.Height - height, 0));
+                    Session.Replace(drag.Original with { Rect = new Rect(x, y, width, height) });
                     break;
                 case DragKind.Undecided when delta.Length > 4:
                 case DragKind.Drawing:
@@ -501,17 +506,40 @@ class OverlayWindow : Window
             overlay.Refresh();
         }
 
+        public bool IsDragging => drag != null;
+
+        /// Stops a drag before the button is let go: on a key press, when another capture is shown, or when Windows
+        /// takes the mouse away (such as Alt+Tab). A move or resize so far is kept; a box being drawn is dropped.
+        public void EndDrag()
+        {
+            if (drag is not { } ended) return;
+            drag = null;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            Session.Draft = null;
+            RecordUndoIfChanged(ended);
+            overlay.Refresh();
+        }
+
+        /// Any change counts, however small, so every move can be undone.
+        private void RecordUndoIfChanged(Drag ended)
+        {
+            if (ended.Kind is DragKind.Moving or DragKind.Resizing && Session.Markers.Find(m => m.Id == ended.Original!.Id) != ended.Original)
+                Session.RecordUndo(ended.Before!);
+        }
+
+        protected override void OnLostMouseCapture(MouseEventArgs e) => EndDrag();
+
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
         {
             if (drag == null) return;
             var ended = drag;
+            // Cleared first, so letting go of the mouse below isn't taken for losing it.
             drag = null;
             ReleaseMouseCapture();
-            var point = PointOf(e);
             switch (ended.Kind)
             {
-                case DragKind.Moving or DragKind.Resizing when (point - ended.Start).Length >= 3:
-                    Session.RecordUndo(ended.Before!);
+                case DragKind.Moving or DragKind.Resizing:
+                    RecordUndoIfChanged(ended);
                     break;
                 case DragKind.Drawing:
                     var box = Session.Draft ?? Rect.Empty;
