@@ -14,8 +14,8 @@ record CapturedWindow(BitmapSource Image, Rect Frame, string AppName, string? Wi
     public double PixelScale => Image.PixelWidth / Frame.Width;
 }
 
-/// A screen in pixels, and its pixels per point (1.5 at 150% scaling).
-record ScreenArea(Drawing.Rectangle Bounds, Drawing.Rectangle WorkArea, double Scale)
+/// A screen in pixels, its pixels per point (1.5 at 150% scaling), and its monitor handle.
+record ScreenArea(Drawing.Rectangle Bounds, Drawing.Rectangle WorkArea, double Scale, nint Monitor)
 {
     public static ScreenArea Of(nint window) => From(Forms.Screen.FromHandle(window));
     public static ScreenArea WithPointer() => From(Forms.Screen.FromPoint(Forms.Cursor.Position));
@@ -24,7 +24,7 @@ record ScreenArea(Drawing.Rectangle Bounds, Drawing.Rectangle WorkArea, double S
     {
         var monitor = Native.MonitorFromPoint(new Native.Point { X = screen.Bounds.X + 1, Y = screen.Bounds.Y + 1 }, 2);
         Marshal.ThrowExceptionForHR(Native.GetDpiForMonitor(monitor, 0, out var dpi, out _));
-        return new ScreenArea(screen.Bounds, screen.WorkingArea, dpi / 96.0);
+        return new ScreenArea(screen.Bounds, screen.WorkingArea, dpi / 96.0, monitor);
     }
 }
 
