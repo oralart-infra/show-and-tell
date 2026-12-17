@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Windows.Interop;
 using Microsoft.Win32;
 using Drawing = System.Drawing;
@@ -10,6 +9,9 @@ namespace ShowAndTell;
 static class Program
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    /// Whether Ctrl+Shift+2 is Show & Tell's, rather than another app's.
+    private static bool hasShortcut;
 
     [STAThread]
     static void Main()
@@ -53,8 +55,13 @@ static class Program
             }
             return 0;
         });
-        if (!Native.RegisterHotKey(receiver.Handle, 1, Native.ModControl | Native.ModShift | Native.ModNoRepeat, '2'))
-            throw new Win32Exception();
+        // Another app may already have the shortcut: then capturing is still there in the tray menu.
+        hasShortcut = Native.RegisterHotKey(receiver.Handle, 1, Native.ModControl | Native.ModShift | Native.ModNoRepeat, '2');
+        if (!hasShortcut)
+        {
+            tray.ShowBalloonTip(10_000, "Ctrl+Shift+2 is taken",
+                "Another app is using Show & Tell's shortcut. Capture from this icon's menu instead.", Forms.ToolTipIcon.Warning);
+        }
 
         app.Run();
     }
@@ -65,7 +72,7 @@ static class Program
         menu.Items.Add(new Forms.ToolStripMenuItem("Capture Front Window", null,
             // Once the menu has gone, so the window behind it is in front again.
             (_, _) => app.Dispatcher.BeginInvoke(Coordinator.Shared.ToggleCapture, System.Windows.Threading.DispatcherPriority.ApplicationIdle))
-        { ShortcutKeyDisplayString = "Ctrl+Shift+2" });
+        { ShortcutKeyDisplayString = hasShortcut ? "Ctrl+Shift+2" : "Ctrl+Shift+2 is taken" });
 
         var recent = new Forms.ToolStripMenuItem("Recent");
         foreach (var saved in CaptureStore.Captures)
