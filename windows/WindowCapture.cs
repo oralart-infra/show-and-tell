@@ -42,11 +42,13 @@ static class WindowCapture
         // A window can reach past the edges of the screens.
         var frame = Drawing.Rectangle.Intersect(Drawing.Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom),
                                                 Forms.SystemInformation.VirtualScreen);
+        // Windows 11 gives a window rounded corners and a 1-pixel see-through border unless it's maximized, snapped or
+        // full screen. The border goes, and the desktop that shows through the corners is made clear.
+        var floating = !Native.IsZoomed(window) && !Native.IsWindowArranged(window) && frame != screen.Bounds;
+        if (floating) frame.Inflate(-1, -1);
         if (frame.Width < 1 || frame.Height < 1) return null;
         var image = CopyScreen(frame);
-        // Windows 11 rounds a window's corners unless it's maximized, snapped or full screen; the desktop shows through there.
-        if (!Native.IsZoomed(window) && !Native.IsWindowArranged(window) && frame != screen.Bounds)
-            image = Rounded(image, 8 * screen.Scale);
+        if (floating) image = Rounded(image, 8 * screen.Scale - 1);
         var points = new Rect(frame.X / screen.Scale, frame.Y / screen.Scale, frame.Width / screen.Scale, frame.Height / screen.Scale);
         var title = Native.WindowText(window);
         return (new CapturedWindow(image, points, AppName(window), title.Length == 0 ? null : title), screen);
