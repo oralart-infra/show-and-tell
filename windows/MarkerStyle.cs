@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Media;
 
@@ -13,8 +14,18 @@ enum MarkerSize { Small = 1, Medium, Large }
 /// so the two always match.
 record MarkerStyle(Tint Tint = Tint.Red, MarkerSize Size = MarkerSize.Medium)
 {
-    /// The style used last, so a new capture starts the way the previous one ended.
-    public static MarkerStyle LastUsed { get; set; } = new();
+    private static readonly string LastUsedFile = Path.Combine(CaptureStore.AppFolder, "style.json");
+
+    /// The style used last, so a new capture starts the way the previous one ended, even after restarting.
+    public static MarkerStyle LastUsed
+    {
+        get => File.Exists(LastUsedFile) ? JsonSerializer.Deserialize<MarkerStyle>(File.ReadAllText(LastUsedFile)) ?? new() : new();
+        set
+        {
+            Directory.CreateDirectory(CaptureStore.AppFolder);
+            File.WriteAllText(LastUsedFile, JsonSerializer.Serialize(value));
+        }
+    }
 
     public Color Color => ColorOf(Tint);
     public double Factor => FactorOf(Size);
