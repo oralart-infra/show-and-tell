@@ -71,8 +71,10 @@ static class Program
         var recent = new Forms.ToolStripMenuItem("Recent");
         foreach (var saved in CaptureStore.Captures)
         {
-            recent.DropDownItems.Add(new Forms.ToolStripMenuItem($"{saved.AppName} — {saved.DisplayDate}", Thumbnail(saved),
-                (_, _) => Coordinator.Shared.Reopen(saved)));
+            // Menus take & as the mark for the underlined shortcut letter; && shows one.
+            recent.DropDownItems.Add(new Forms.ToolStripMenuItem($"{saved.AppName} — {saved.DisplayDate}".Replace("&", "&&"), Thumbnail(saved),
+                (_, _) => Coordinator.Shared.Reopen(saved))
+            { ImageScaling = Forms.ToolStripItemImageScaling.None });
         }
         if (CaptureStore.Captures.Count > 0) recent.DropDownItems.Add(new Forms.ToolStripSeparator());
         recent.DropDownItems.Add("Show All…", null, (_, _) => HistoryWindow.ShowOrActivate());
@@ -89,17 +91,17 @@ static class Program
             else run.SetValue("Show & Tell", $"\"{exe}\"");
         };
         menu.Items.Add(login);
-        menu.Items.Add("Quit Show & Tell", null, (_, _) => app.Shutdown());
+        menu.Items.Add("Quit Show && Tell", null, (_, _) => app.Shutdown());
     }
 
-    /// Menu rows draw images at their own size, so the thumbnail is shrunk to fit one.
+    /// Shrunk to fit a row 32 pixels tall and at most 64 wide, keeping its shape. The row shows it at this size
+    /// rather than squeezing it to an icon.
     private static Drawing.Image? Thumbnail(SavedCapture saved)
     {
         var path = CaptureStore.ThumbnailOf(saved.Id);
         if (!File.Exists(path)) return null;
         using var image = Drawing.Image.FromFile(path);
-        var height = 32;
-        var width = Math.Min(image.Width * height / Math.Max(image.Height, 1), 64);
-        return new Drawing.Bitmap(image, width, height);
+        var scale = Math.Min(32.0 / image.Height, 64.0 / image.Width);
+        return new Drawing.Bitmap(image, Math.Max((int)(image.Width * scale), 1), Math.Max((int)(image.Height * scale), 1));
     }
 }
