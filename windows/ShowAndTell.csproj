@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- For the tray icon and copying from the screen, which WPF has no equivalent of. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>ShowAndTell</RootNamespace>
+    <AssemblyName>ShowAndTell</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Lets it compile on a Mac. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- DPI awareness comes from the manifest, since this is a WPF app. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+  </ItemGroup>
+</Project>
