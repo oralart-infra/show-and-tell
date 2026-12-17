@@ -38,7 +38,16 @@ static class WindowCapture
     {
         if (Find() is not { } window) return null;
         var screen = ScreenArea.Of(window);
-        Native.DwmGetWindowAttribute(window, Native.DwmExtendedFrameBounds, out Native.Rect rect, Marshal.SizeOf<Native.Rect>());
+        Native.Rect rect;
+        try
+        {
+            Native.DwmGetWindowAttribute(window, Native.DwmExtendedFrameBounds, out rect, Marshal.SizeOf<Native.Rect>());
+        }
+        catch (Exception error) when (error is COMException or ArgumentException)
+        {
+            // It closed just now.
+            return null;
+        }
         // A window can reach past the edges of the screens.
         var frame = Drawing.Rectangle.Intersect(Drawing.Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom),
                                                 Forms.SystemInformation.VirtualScreen);
@@ -73,24 +82,21 @@ static class WindowCapture
     {
         if (!Native.IsWindowVisible(window) || Native.IsIconic(window)) return false;
         if ((Native.GetWindowLong(window, Native.GwlExStyle) & (Native.ExToolWindow | Native.ExNoActivate)) != 0) return false;
-        if (ShellClasses.Contains(Native.ClassName(window))) return false;
-        // Suspended Store apps and windows on other virtual desktops count as visible but are cloaked.
-        Native.DwmGetWindowAttribute(window, Native.DwmCloaked, out int cloaked, sizeof(int));
-        return cloaked == 0;
+        return !ShellClasses.Contains(Native.ClassName(window)) && !Native.IsCloaked(window);
     }
 
     private static string AppName(nint window)
     {
-        Native.GetWindowThreadProcessId(window, out var id);
-        using var process = Process.GetProcessById((int)id);
+        using var process = Native.ProcessOf(window);
+        if (process == null) return "";
         try
         {
             var description = process.MainModule?.FileVersionInfo.FileDescription;
             return string.IsNullOrWhiteSpace(description) ? process.ProcessName : description;
         }
-        catch (System.ComponentModel.Win32Exception)
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            // An app running as administrator doesn't let others look at its files.
+            // An app running as administrator doesn't let others look at its files; one that just ended has none.
             return process.ProcessName;
         }
     }

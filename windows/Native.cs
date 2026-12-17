@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace ShowAndTell;
@@ -79,6 +80,40 @@ static class Native
 
     [DllImport("dwmapi.dll", PreserveSig = false)]
     public static extern void DwmGetWindowAttribute(nint window, int attribute, out int value, int size);
+
+    /// The window's process, or null if the window or its process has gone since it was found.
+    public static Process? ProcessOf(nint window)
+    {
+        GetWindowThreadProcessId(window, out var id);
+        if (id == 0) return null;
+        try
+        {
+            var process = Process.GetProcessById((int)id);
+            // Reading the name now, so a process that ends straight after is found out here.
+            _ = process.ProcessName;
+            return process;
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// Windows on other virtual desktops and suspended Store apps count as visible, but are cloaked.
+    /// A window that has gone counts as cloaked.
+    public static bool IsCloaked(nint window)
+    {
+        try
+        {
+            DwmGetWindowAttribute(window, DwmCloaked, out int cloaked, sizeof(int));
+            return cloaked != 0;
+        }
+        // Failures come back as HRESULTs, which .NET turns into COMException or, for E_INVALIDARG, ArgumentException.
+        catch (Exception error) when (error is COMException or ArgumentException)
+        {
+            return true;
+        }
+    }
 
     public static string ClassName(nint window)
     {

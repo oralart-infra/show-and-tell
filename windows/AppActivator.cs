@@ -6,16 +6,15 @@ namespace ShowAndTell;
 /// Switches to T3 Code or Slack for the user to paste the copied image.
 static class AppActivator
 {
-    /// The app's frontmost window; both are Electron apps, so it has Chromium's window class.
+    /// The app's frontmost window on this desktop; both are Electron apps, so it has Chromium's window class.
     public static nint? FindWindow(SendTarget target)
     {
         nint? found = null;
         Native.EnumWindows((window, _) =>
         {
-            if (!Native.IsWindowVisible(window) || Native.ClassName(window) != "Chrome_WidgetWin_1") return true;
-            Native.GetWindowThreadProcessId(window, out var id);
-            using var process = Process.GetProcessById((int)id);
-            if (!process.ProcessName.StartsWith(target.ProcessPrefix, StringComparison.OrdinalIgnoreCase)) return true;
+            if (!Native.IsWindowVisible(window) || Native.ClassName(window) != "Chrome_WidgetWin_1" || Native.IsCloaked(window)) return true;
+            using var process = Native.ProcessOf(window);
+            if (process == null || !process.ProcessName.StartsWith(target.ProcessPrefix, StringComparison.OrdinalIgnoreCase)) return true;
             found = window;
             return false;
         }, 0);
