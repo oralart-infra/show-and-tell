@@ -7,9 +7,10 @@ namespace ShowAndTell;
 /// Runs one capture: grab the front window, annotate it in place, then save, copy or send it.
 class Coordinator : IOverlayActions
 {
-    public static readonly Coordinator Shared = new();
-
+    // Before `Shared`: static fields are set in order, and the constructor loads the sound.
     private static readonly SoundPlayer Sound = new(typeof(Coordinator).Assembly.GetManifestResourceStream("button.wav"));
+
+    public static readonly Coordinator Shared = new();
 
     private OverlayWindow? overlay;
     private ScreenArea? screen;
