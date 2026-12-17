@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Windows;
 using System.Windows.Media;
 
@@ -27,9 +28,9 @@ record MarkerStyle(Tint Tint = Tint.Red, MarkerSize Size = MarkerSize.Medium)
         }
     }
 
-    public Color Color => ColorOf(Tint);
-    public double Factor => FactorOf(Size);
-    public double PinRadius => 13 * Factor;
+    [JsonIgnore] public Color Color => ColorOf(Tint);
+    [JsonIgnore] public double Factor => FactorOf(Size);
+    [JsonIgnore] public double PinRadius => 13 * Factor;
 
     public static Color ColorOf(Tint tint) => tint switch
     {
