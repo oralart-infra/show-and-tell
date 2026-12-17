@@ -5,7 +5,8 @@ using Forms = System.Windows.Forms;
 
 namespace ShowAndTell;
 
-/// Test app for the risky parts: Ctrl+Shift+2 captures the front window, copies it and switches to Claude.
+/// Test app for the risky parts: Ctrl+Shift+2 captures the front window, copies it and switches to
+/// T3 Code; Ctrl+Shift+3 does the same for Slack.
 static class Program
 {
     [STAThread]
@@ -24,23 +25,26 @@ static class Program
 
         // A message-only window to receive the shortcut.
         using var receiver = new HwndSource(new HwndSourceParameters("Show & Tell") { ParentWindow = -3 });
-        receiver.AddHook((nint _, int message, nint _, nint _, ref bool handled) =>
+        receiver.AddHook((nint _, int message, nint id, nint _, ref bool handled) =>
         {
             if (message == Native.WmHotKey)
             {
                 handled = true;
-                CaptureAndSend();
+                CaptureAndSend(id == 1 ? SendTarget.T3Code : SendTarget.Slack);
             }
             return 0;
         });
-        if (!Native.RegisterHotKey(receiver.Handle, 1, Native.ModControl | Native.ModShift | Native.ModNoRepeat, '2'))
-            throw new Win32Exception();
+        foreach (var (id, key) in new[] { (1, '2'), (2, '3') })
+        {
+            if (!Native.RegisterHotKey(receiver.Handle, id, Native.ModControl | Native.ModShift | Native.ModNoRepeat, key))
+                throw new Win32Exception();
+        }
 
         Log.Write("Started");
         app.Run();
     }
 
-    private static async void CaptureAndSend()
+    private static async void CaptureAndSend(SendTarget target)
     {
         try
         {
@@ -53,7 +57,7 @@ static class Program
             data.SetImage(image);
             Forms.Clipboard.SetDataObject(data, copy: true);
             Log.Write($"Copied {image.Width}x{image.Height}");
-            await AppActivator.ActivateClaude();
+            await AppActivator.Activate(target);
         }
         catch (Exception error)
         {

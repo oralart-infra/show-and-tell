@@ -3,21 +3,21 @@ using System.Windows.Automation;
 
 namespace ShowAndTell;
 
-/// Switches to Claude for the user to paste the copied image.
+/// Switches to T3 Code or Slack for the user to paste the copied image.
 static class AppActivator
 {
-    /// Brings Claude's window to the front and puts the cursor in its message box, so Ctrl+V pastes there.
-    public static async Task ActivateClaude()
+    /// Brings the app's window to the front and puts the cursor in its message box, so Ctrl+V pastes there.
+    public static async Task Activate(SendTarget target)
     {
-        var window = ClaudeWindow() ?? throw new InvalidOperationException("Claude has no open window.");
+        var window = FrontmostWindow(target) ?? throw new InvalidOperationException($"{target.Title} has no open window.");
         if (Native.IsIconic(window)) Native.ShowWindow(window, Native.SwRestore);
         Log.Write($"SetForegroundWindow: {Native.SetForegroundWindow(window)}");
         // UI Automation must be called off the UI thread.
         await Task.Run(() => FocusMessageBox(window));
     }
 
-    /// Claude Code's command line is also claude.exe, and owns its console window, so the window has to be Electron's.
-    private static nint? ClaudeWindow()
+    /// The app's frontmost window; both are Electron apps, so it has Chromium's window class.
+    private static nint? FrontmostWindow(SendTarget target)
     {
         nint? found = null;
         Native.EnumWindows((window, _) =>
@@ -25,7 +25,7 @@ static class AppActivator
             if (!Native.IsWindowVisible(window) || ClassName(window) != "Chrome_WidgetWin_1") return true;
             Native.GetWindowThreadProcessId(window, out var id);
             using var process = Process.GetProcessById((int)id);
-            if (!process.ProcessName.Equals("claude", StringComparison.OrdinalIgnoreCase)) return true;
+            if (!process.ProcessName.StartsWith(target.ProcessPrefix, StringComparison.OrdinalIgnoreCase)) return true;
             found = window;
             return false;
         }, 0);
@@ -62,6 +62,6 @@ static class AppActivator
             }
             Thread.Sleep(100);
         }
-        Log.Write("No text box found in Claude's window.");
+        Log.Write("No text box found in the window.");
     }
 }
