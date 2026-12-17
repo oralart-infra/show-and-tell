@@ -43,6 +43,8 @@ class OverlayWindow : Window
     private readonly MarkerCanvas canvas;
     private readonly OverlayToolbar toolbar;
     private NoteBubble? bubble;
+    /// The list of apps for Copy & Open, while it's open.
+    private Border? dropdown;
     private Guid? bubbleFor;
     private AnnotationSession session = null!;
     private HistoryPosition history = null!;
@@ -86,6 +88,13 @@ class OverlayWindow : Window
             Layout();
         };
         PreviewKeyDown += OnKey;
+        // A click anywhere but the list closes it, without doing anything else.
+        PreviewMouseDown += (_, e) =>
+        {
+            if (dropdown == null || dropdown.IsMouseOver || toolbar.Chevron?.IsMouseOver == true) return;
+            CloseDropdown();
+            e.Handled = true;
+        };
         // Alt+F4 closes it like Esc would with nothing selected, once this close has been called off.
         Closing += (_, e) =>
         {
@@ -185,7 +194,7 @@ class OverlayWindow : Window
         canvas.InvalidateVisual();
         if (styleChanged)
         {
-            toolbar.Show(session.Style, history, style => { session.Style = style; Refresh(styleChanged: true); });
+            toolbar.Show(session.Style, history, style => { session.Style = style; Refresh(styleChanged: true); }, ToggleDropdown);
             Layout();
         }
         if (session.Selected?.Id != bubbleFor)
@@ -207,6 +216,34 @@ class OverlayWindow : Window
             }
         }
         PlaceBubble();
+    }
+
+    /// Opens the list of apps above the chevron, or closes it.
+    private void ToggleDropdown()
+    {
+        if (dropdown != null)
+        {
+            CloseDropdown();
+            return;
+        }
+        dropdown = OverlayToolbar.Dropdown(target =>
+        {
+            SendTarget.Current = target;
+            CloseDropdown();
+            Refresh(styleChanged: true);
+        });
+        root.Children.Add(dropdown);
+        dropdown.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        // Its right edge lines up with the chevron's, just above the toolbar.
+        var chevron = toolbar.Chevron!.TransformToAncestor(root).TransformBounds(new Rect(toolbar.Chevron.RenderSize));
+        Canvas.SetLeft(dropdown, chevron.Right - dropdown.DesiredSize.Width);
+        Canvas.SetTop(dropdown, ControlsTop - 10 - dropdown.DesiredSize.Height);
+    }
+
+    private void CloseDropdown()
+    {
+        root.Children.Remove(dropdown);
+        dropdown = null;
     }
 
     /// Selects a marker without typing into its note, or clears the selection.
@@ -237,17 +274,15 @@ class OverlayWindow : Window
         switch (key, modifiers)
         {
             case (Key.Escape, ModifierKeys.None):
-                if (session.SelectedId != null) Select(null);
+                if (dropdown != null) CloseDropdown();
+                else if (session.SelectedId != null) Select(null);
                 else actions.Finish();
                 break;
             case (Key.Tab, ModifierKeys.None):
                 if (typing) Select(null);
                 break;
             case (Key.Enter, ModifierKeys.Control):
-                actions.Send(SendTarget.T3Code);
-                break;
-            case (Key.Enter, ModifierKeys.Control | ModifierKeys.Shift):
-                actions.Send(SendTarget.Slack);
+                actions.Send(SendTarget.Current);
                 break;
             // Copying selected text in a note still works.
             case (Key.C, ModifierKeys.Control) when !(typing && bubble!.HasSelectedText):

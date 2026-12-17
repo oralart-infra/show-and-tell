@@ -24,5 +24,9 @@
     <Using Remove="System.Windows.Forms" />
     <EmbeddedResource Include="AppIcon.ico" LogicalName="AppIcon.ico" />
     <EmbeddedResource Include="../ShowAndTell/Send/Sounds/button.wav" LogicalName="button.wav" />
+    <!-- The Mac app's destination icons. -->
+    <EmbeddedResource Include="../ShowAndTell/Assets.xcassets/T3CodeDestination.imageset/Icon.png" LogicalName="T3Code.png" />
+    <EmbeddedResource Include="../ShowAndTell/Assets.xcassets/T3CodeDestination.imageset/IconDark.png" LogicalName="T3CodeDark.png" />
+    <EmbeddedResource Include="../ShowAndTell/Assets.xcassets/SlackDestination.imageset/Icon.png" LogicalName="Slack.png" />
   </ItemGroup>
 </Project>

@@ -6,7 +6,7 @@ using System.Windows.Shapes;
 
 namespace ShowAndTell;
 
-/// History arrows, marker colour and size, Copy, and Copy & Open for each app, under the screenshot.
+/// History arrows, marker colour and size, Copy, and Copy & Open with a dropdown to choose the app, under the screenshot.
 class OverlayToolbar : Border
 {
     private readonly IOverlayActions actions;
@@ -24,7 +24,10 @@ class OverlayToolbar : Border
         Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 6, Direction = 270, Opacity = 0.35 };
     }
 
-    public void Show(MarkerStyle style, HistoryPosition history, Action<MarkerStyle> restyle)
+    /// The dropdown chevron, which the destination list opens above.
+    public FrameworkElement? Chevron { get; private set; }
+
+    public void Show(MarkerStyle style, HistoryPosition history, Action<MarkerStyle> restyle, Action chooseTarget)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         if (history.Count > 0)
@@ -62,28 +65,88 @@ class OverlayToolbar : Border
                 { CornerRadius = new CornerRadius(6), VerticalAlignment = VerticalAlignment.Center });
         }
         row.Children.Add(Divider());
-        row.Children.Add(Button("\uE8C8", "Copy", "Copy the annotated image (Ctrl+C)", null, actions.Copy));
-        foreach (var target in new[] { SendTarget.T3Code, SendTarget.Slack })
-        {
-            row.Children.Add(new Border { Width = 6 });
-            row.Children.Add(Button(null, $"Copy & Open {target.Title}",
-                $"Copy the annotated image and switch to {target.Title} to paste it with Ctrl+V ({target.Shortcut})",
-                target.Tint, () => actions.Send(target)));
-        }
+        row.Children.Add(Button("\uE8C8", "Copy", "Copy the annotated image (Ctrl+C)", actions.Copy));
+        row.Children.Add(new Border { Width = 10 });
+        row.Children.Add(SendControl(chooseTarget));
         Child = row;
     }
 
-    private static SoftButton Button(string? icon, string title, string tooltip, Color? tint, Action click)
+    /// Copy & Open with the chosen app's icon, softly tinted in its colour, and a chevron to choose another.
+    private UIElement SendControl(Action chooseTarget)
     {
+        var target = SendTarget.Current;
         var label = new StackPanel { Orientation = Orientation.Horizontal };
-        var foreground = tint != null ? Brushes.White : Theme.Text;
-        if (icon != null) label.Children.Add(new TextBlock { Text = icon, FontFamily = new FontFamily("Segoe Fluent Icons"), FontSize = 14, Foreground = foreground, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+        label.Children.Add(AppIcon(target));
         label.Children.Add(new TextBlock
         {
-            Text = title, FontSize = 14, Foreground = foreground, VerticalAlignment = VerticalAlignment.Center,
-            FontWeight = tint != null ? FontWeights.SemiBold : FontWeights.Normal,
+            Text = $"Copy & Open {target.Title}", FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Theme.Text,
+            VerticalAlignment = VerticalAlignment.Center,
         });
-        return new SoftButton(label, click, tooltip, tint, resting: 0.07)
+        var send = new SoftButton(label, () => actions.Send(target),
+            $"Copy the annotated image and switch to {target.Title} to paste it with Ctrl+V (Ctrl+Enter)")
+            { Padding = new Thickness(14, 0, 14, 0) };
+        var chevron = Theme.Icon("\uE70D", 10);
+        chevron.Foreground = Theme.Text;
+        var choose = new SoftButton(new Border { Child = chevron, Width = 34, BorderBrush = Theme.Overlay(0.25), BorderThickness = new Thickness(1, 0, 0, 0), Margin = new Thickness(0, 8, 0, 8) },
+            chooseTarget, "Change Copy & Open destination");
+        chevron.HorizontalAlignment = HorizontalAlignment.Center;
+        Chevron = choose;
+        var split = new StackPanel { Orientation = Orientation.Horizontal };
+        split.Children.Add(send);
+        split.Children.Add(choose);
+        return new Border
+        {
+            Child = split, Height = 36, CornerRadius = new CornerRadius(18), ClipToBounds = true,
+            Background = Theme.Tinted(target.Tint, 0.23), BorderBrush = Theme.Tinted(target.Tint, 0.44), BorderThickness = new Thickness(1),
+        };
+    }
+
+    public static Image AppIcon(SendTarget target)
+    {
+        var icon = new Image { Source = target.IconImage, Width = 17, Height = 17, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
+        return icon;
+    }
+
+    /// The destinations, each tinted in its colour, with a tick by the chosen one.
+    public static Border Dropdown(Action<SendTarget> choose)
+    {
+        var list = new StackPanel();
+        foreach (var target in SendTarget.All)
+        {
+            var row = new DockPanel { Width = 130 };
+            var tick = Theme.Icon("\uE73E", 11);
+            tick.Foreground = Theme.Text;
+            tick.Opacity = target == SendTarget.Current ? 1 : 0;
+            DockPanel.SetDock(tick, Dock.Right);
+            row.Children.Add(tick);
+            row.Children.Add(AppIcon(target));
+            row.Children.Add(new TextBlock { Text = target.Title, FontSize = 14, Foreground = Theme.Text, VerticalAlignment = VerticalAlignment.Center });
+            // The tint sits under the button, which lightens it on hover.
+            list.Children.Add(new Border
+            {
+                Background = Theme.Tinted(target.Tint, 0.18), CornerRadius = new CornerRadius(16), Margin = new Thickness(0, 2, 0, 2),
+                Child = new SoftButton(row, () => choose(target), $"Copy & Open {target.Title}")
+                    { CornerRadius = new CornerRadius(16), Padding = new Thickness(12, 7, 12, 7) },
+            });
+        }
+        return new Border
+        {
+            Child = list, Padding = new Thickness(6), CornerRadius = new CornerRadius(20), Background = Theme.Surface,
+            BorderBrush = Theme.Border, BorderThickness = new Thickness(1),
+            Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 4, Direction = 270, Opacity = 0.3 },
+        };
+    }
+
+    private static SoftButton Button(string icon, string title, string tooltip, Action click)
+    {
+        var label = new StackPanel { Orientation = Orientation.Horizontal };
+        var glyph = Theme.Icon(icon, 14);
+        glyph.Foreground = Theme.Text;
+        glyph.Margin = new Thickness(0, 0, 8, 0);
+        label.Children.Add(glyph);
+        label.Children.Add(new TextBlock { Text = title, FontSize = 14, Foreground = Theme.Text, VerticalAlignment = VerticalAlignment.Center });
+        return new SoftButton(label, click, tooltip, resting: 0.07)
         {
             CornerRadius = new CornerRadius(18), Padding = new Thickness(14, 0, 14, 0), Height = 36,
         };

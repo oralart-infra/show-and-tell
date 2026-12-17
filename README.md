@@ -52,7 +52,7 @@ Set your own team in `project.yml` (`DEVELOPMENT_TEAM`) to sign it.
 
 ## Windows
 
-`windows/` has a Windows 11 version for pasting into T3 Code or Slack: Ctrl+Shift+2 captures the front window, Ctrl+Enter copies and switches to T3 Code, Ctrl+Shift+Enter to Slack. It does screenshots only. It needs the [.NET 10 SDK](https://dotnet.microsoft.com/download); build and install it with:
+`windows/` has a Windows 11 version for pasting into T3 Code or Slack: Ctrl+Shift+2 captures the front window, and Ctrl+Enter copies and switches to the app chosen in Copy & Open's dropdown. It does screenshots only. It needs the [.NET 10 SDK](https://dotnet.microsoft.com/download); build and install it with:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File windows\install.ps1

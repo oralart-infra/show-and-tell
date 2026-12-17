@@ -9,16 +9,25 @@ namespace ShowAndTell;
 /// Colours matching Windows' light or dark app mode.
 static class Theme
 {
-    private static bool IsDark =>
+    public static bool IsDark =>
         Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is 0;
 
-    public static Brush Surface => Grey(IsDark ? (byte)0x2B : (byte)0xF9);
+    public static Color SurfaceColor => IsDark ? Color.FromRgb(0x2B, 0x2B, 0x2B) : Color.FromRgb(0xF9, 0xF9, 0xF9);
+    public static Brush Surface => new SolidColorBrush(SurfaceColor);
     public static Brush Text => Grey(IsDark ? (byte)0xF2 : (byte)0x1B);
     public static Brush Secondary => Grey(IsDark ? (byte)0xA0 : (byte)0x70);
     public static Brush Border => Overlay(0.15);
 
     /// A faint layer over the surface, for buttons and hovering.
     public static Brush Overlay(double opacity) => new SolidColorBrush(IsDark ? Colors.White : Colors.Black) { Opacity = opacity };
+
+    /// The surface with `amount` of `tint` mixed in, for the Copy & Open button's soft colour.
+    public static Brush Tinted(Color tint, double amount)
+    {
+        byte Mix(byte from, byte to) => (byte)Math.Round(from + (to - from) * amount);
+        var surface = SurfaceColor;
+        return new SolidColorBrush(Color.FromRgb(Mix(surface.R, tint.R), Mix(surface.G, tint.G), Mix(surface.B, tint.B)));
+    }
 
     private static SolidColorBrush Grey(byte value) => new(Color.FromRgb(value, value, value));
 
