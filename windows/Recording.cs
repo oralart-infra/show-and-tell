@@ -103,13 +103,8 @@ sealed class Recording : IDisposable
         return index >= 0 ? index : ~index;
     }
 
-    /// The frame at `time`, with the time of the frame it actually is. Rough is the nearest quick-to-decode frame
-    /// before it, for dragging along the timeline.
-    public async Task<(BitmapSource Image, long Time)> Image(long time, bool exact)
-    {
-        var (image, found) = await frames.Read(time, exact);
-        return (image, Times[IndexNear(Seconds(found))]);
-    }
+    /// The frame at `time`, one of `Times`.
+    public async Task<BitmapSource> Image(long time) => await frames.Read(time);
 
     /// The clicks shown on the frame at `time`: buttons held down then, and releases in the half second before it,
     /// or since the frame before it, since a click that changes nothing on screen doesn't add a frame of its own.
@@ -138,7 +133,7 @@ sealed class Recording : IDisposable
         for (var slot = 0; slot < count; slot++)
         {
             // By time, matching the timeline: the middle of each slot.
-            var (image, _) = await thumbnails.Read(Times[IndexNear(Duration * (slot + 0.5) / count)], exact: false);
+            var image = await thumbnails.Read(Times[IndexNear(Duration * (slot + 0.5) / count)]);
             images.Add(await Task.Run(() => Shrunk(image, height)));
         }
         return images;
@@ -185,12 +180,13 @@ sealed class Recording : IDisposable
         /// The last frame decoded, so stepping forward a little carries on from it instead of seeking.
         private long? last;
 
-        public async Task<(BitmapSource Image, long Time)> Read(long time, bool exact)
+        public async Task<BitmapSource> Read(long time)
         {
-            await turn.WaitAsync();
+            // Not back on the UI thread: Dispose waits there for this turn to be released.
+            await turn.WaitAsync().ConfigureAwait(false);
             try
             {
-                return await Task.Run(() => Decode(time, exact));
+                return await Task.Run(() => Decode(time)).ConfigureAwait(false);
             }
             finally
             {
@@ -198,7 +194,7 @@ sealed class Recording : IDisposable
             }
         }
 
-        private (BitmapSource, long) Decode(long time, bool exact)
+        private BitmapSource Decode(long time)
         {
             var reader = Opened();
             // Seeking lands on the keyframe before; from there, frames are decoded up to the one asked for.
@@ -207,27 +203,20 @@ sealed class Recording : IDisposable
                 reader.SetCurrentPosition(time);
                 last = null;
             }
-            BitmapSource? image = null;
-            long found = 0;
             while (true)
             {
                 using var sample = reader.ReadSample(SourceReaderIndex.FirstVideoStream, SourceReaderControlFlag.None, out _, out var flags, out var sampleTime);
                 if (sample != null)
                 {
                     last = sampleTime;
-                    found = sampleTime;
-                    // Rough takes the first frame there is; exact carries on until the one asked for.
-                    if (!exact || sampleTime >= time - Tolerance) image = Bitmap(sample);
-                    else if ((flags & SourceReaderFlag.EndOfStream) == 0) continue;
+                    if (sampleTime >= time - Tolerance) return Bitmap(sample);
                 }
-                if (image != null || (flags & SourceReaderFlag.EndOfStream) != 0) break;
+                if ((flags & SourceReaderFlag.EndOfStream) != 0)
+                {
+                    last = null;
+                    throw new EmptyRecording();
+                }
             }
-            if (image == null)
-            {
-                last = null;
-                throw new EmptyRecording();
-            }
-            return (image, found);
         }
 
         /// Opened on first use, on a background thread, giving frames as top-down BGRA.

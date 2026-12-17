@@ -17,6 +17,9 @@ record CapturedWindow(BitmapSource Image, Rect Frame, string AppName, string? Wi
 /// A screen in pixels, its pixels per point (1.5 at 150% scaling), and its monitor handle.
 record ScreenArea(Drawing.Rectangle Bounds, Drawing.Rectangle WorkArea, double Scale, nint Monitor)
 {
+    /// The whole screen in points.
+    public Rect Points => new(Bounds.X / Scale, Bounds.Y / Scale, Bounds.Width / Scale, Bounds.Height / Scale);
+
     public static ScreenArea Of(nint window) => From(Forms.Screen.FromHandle(window));
     public static ScreenArea WithPointer() => From(Forms.Screen.FromPoint(Forms.Cursor.Position));
 
@@ -61,6 +64,29 @@ static class WindowCapture
         var points = new Rect(frame.X / screen.Scale, frame.Y / screen.Scale, frame.Width / screen.Scale, frame.Height / screen.Scale);
         var title = Native.WindowText(window);
         return (new CapturedWindow(image, points, AppName(window), title.Length == 0 ? null : title), screen);
+    }
+
+    /// What a recording starts from: the display the front window is on (or the one with the pointer when there's no
+    /// window), and the front window in that display's points, where the crop starts.
+    public static (ScreenArea Screen, Rect? Window, string AppName, string? WindowTitle) FrontDisplay()
+    {
+        if (Find() is not { } window) return (ScreenArea.WithPointer(), null, "Screen", null);
+        var screen = ScreenArea.Of(window);
+        Rect? area = null;
+        try
+        {
+            Native.DwmGetWindowAttribute(window, Native.DwmExtendedFrameBounds, out Native.Rect rect, Marshal.SizeOf<Native.Rect>());
+            var pixels = Drawing.Rectangle.Intersect(Drawing.Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom), screen.Bounds);
+            if (pixels.Width > 0 && pixels.Height > 0)
+                area = new Rect((pixels.X - screen.Bounds.X) / screen.Scale, (pixels.Y - screen.Bounds.Y) / screen.Scale,
+                                pixels.Width / screen.Scale, pixels.Height / screen.Scale);
+        }
+        catch (Exception error) when (error is COMException or ArgumentException)
+        {
+            // It closed just now: the whole screen, then.
+        }
+        var title = Native.WindowText(window);
+        return (screen, area, AppName(window), title.Length == 0 ? null : title);
     }
 
     /// The window in front, or when that's the taskbar (after using the tray menu), the next one behind it.

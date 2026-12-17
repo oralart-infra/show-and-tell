@@ -21,4 +21,7 @@ static class AppPaths
         System.IO.File.WriteAllText(temporary, text);
         System.IO.File.Move(temporary, path, overwrite: true);
     }
+
+    /// Notes something unexpected in errors.txt.
+    public static void LogError(Exception error) => System.IO.File.AppendAllText(File("errors.txt"), $"{DateTime.Now:s} {error}\n\n");
 }

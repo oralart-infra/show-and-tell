@@ -18,8 +18,17 @@ class Coordinator : IOverlayActions
     /// The new capture the overlay opened with, kept while stepping through Recent so . can come back to it,
     /// even though it isn't worth saving.
     private AnnotationSession? draft;
+    /// A saved capture is being opened; recordings take a moment, and steps shouldn't overtake each other.
+    private bool isOpening;
+    private Recorder? recorder;
+
+    /// A recording in progress: what's recording, its stop pill, what it stops itself at, and where it started.
+    private record Recorder(ScreenRecorder Screen, RecordingPill Pill, System.Windows.Threading.DispatcherTimer Limit, ScreenArea Area,
+                            Rect? Window, string AppName, string? WindowTitle);
 
     private Coordinator() => Sound.Load();
+
+    public bool IsRecording => recorder != null;
 
     /// Captures the front window, or closes the open capture on a second press.
     public void ToggleCapture()
@@ -29,6 +38,7 @@ class Coordinator : IOverlayActions
             Dismiss();
             return;
         }
+        if (recorder != null || isOpening) return;
         if (WindowCapture.FrontWindow() is not { } front)
         {
             SystemSounds.Beep.Play();
@@ -37,11 +47,115 @@ class Coordinator : IOverlayActions
         Present(new AnnotationSession(front.Capture), front.Screen);
     }
 
-    /// Opens a saved capture to change and copy again, on the screen with the pointer.
-    public void Reopen(SavedCapture saved)
+    /// Starts recording the front window's screen, or stops and opens the recording to pick frames from.
+    public void ToggleRecording()
     {
-        if (overlay != null) return;
-        Present(CaptureStore.Restore(saved), ScreenArea.WithPointer());
+        if (recorder != null)
+        {
+            StopRecording();
+            return;
+        }
+        if (overlay != null || isOpening) return;
+        var (area, window, appName, title) = WindowCapture.FrontDisplay();
+        // Up before recording starts; it's left out of the recording.
+        var pill = new RecordingPill(area, StopRecording);
+        pill.Show();
+        ScreenRecorder screenRecorder;
+        try
+        {
+            screenRecorder = ScreenRecorder.Start(area);
+        }
+        catch (Exception error)
+        {
+            pill.Close();
+            AppPaths.LogError(error);
+            CopiedToast.Show("Couldn't start recording", area, success: false);
+            return;
+        }
+        var limit = new System.Windows.Threading.DispatcherTimer { Interval = ScreenRecorder.Limit };
+        limit.Tick += (_, _) => StopRecording();
+        limit.Start();
+        recorder = new Recorder(screenRecorder, pill, limit, area, window, appName, title);
+    }
+
+    /// Opens the recording at its first frame, cropped to the window that was in front.
+    private async void StopRecording()
+    {
+        if (TakeRecorder() is not { } stopping) return;
+        isOpening = true;
+        try
+        {
+            var clicks = await stopping.Screen.Stop();
+            var recording = await Recording.Open(stopping.Screen.Path, clicks, deletesFile: true);
+            try
+            {
+                var time = recording.Times[0];
+                var image = await recording.Image(time);
+                var display = new CapturedWindow(image, stopping.Area.Points, stopping.AppName, stopping.WindowTitle);
+                var crop = stopping.Window ?? new Rect(display.Frame.Size);
+                Present(new AnnotationSession(recording, display, crop, [], time), stopping.Area);
+            }
+            catch
+            {
+                recording.Dispose();
+                throw;
+            }
+        }
+        catch (Exception error)
+        {
+            AppPaths.LogError(error);
+            File.Delete(stopping.Screen.Path);
+            CopiedToast.Show("Couldn't open the recording", stopping.Area, success: false);
+        }
+        finally
+        {
+            isOpening = false;
+        }
+    }
+
+    /// Ends the recording in progress without opening it, deleting its movie.
+    private async Task CancelRecording()
+    {
+        if (TakeRecorder() is not { } stopping) return;
+        try
+        {
+            await stopping.Screen.Stop();
+        }
+        catch (EmptyRecording)
+        {
+        }
+        File.Delete(stopping.Screen.Path);
+    }
+
+    private Recorder? TakeRecorder()
+    {
+        if (recorder is not { } taken) return null;
+        recorder = null;
+        taken.Limit.Stop();
+        taken.Pill.Close();
+        return taken;
+    }
+
+    /// Opens a saved capture to change and copy again, on the screen with the pointer.
+    public async void Reopen(SavedCapture saved)
+    {
+        if (overlay != null || recorder != null || isOpening) return;
+        isOpening = true;
+        try
+        {
+            var session = await CaptureStore.Restore(saved);
+            if (overlay != null || recorder != null) session.Dispose();
+            else Present(session, ScreenArea.WithPointer());
+        }
+        catch (Exception error)
+        {
+            AppPaths.LogError(error);
+            SystemSounds.Beep.Play();
+        }
+        finally
+        {
+            isOpening = false;
+        }
     }
 
     private void Present(AnnotationSession session, ScreenArea area)
@@ -57,9 +171,11 @@ class Coordinator : IOverlayActions
         overlay.Show(session, new HistoryPosition(index >= 0 ? index : null, captures.Count, draft != null));
     }
 
-    public void Navigate(int step)
+    /// Steps through Recent while annotating: +1 is older, −1 newer. The capture being left is saved first, as
+    /// closing would.
+    public async void Navigate(int step)
     {
-        if (overlay == null) return;
+        if (overlay == null || isOpening) return;
         var session = overlay.Session;
         var captures = CaptureStore.Captures;
         // An unsaved capture sits just before the newest saved one.
@@ -70,10 +186,33 @@ class Coordinator : IOverlayActions
         var saves = session.HasChanges && session.IsWorthSaving;
         // Leaving the new capture: it goes into Recent if it's worth saving, otherwise it's kept here.
         if (session.SavedId == null) draft = saves ? null : session;
-        var next = backToDraft ? draft! : CaptureStore.Restore(captures[target]);
+        AnnotationSession next;
+        isOpening = true;
+        try
+        {
+            // Decoding a recording's frames takes a moment.
+            next = backToDraft ? draft! : await CaptureStore.Restore(captures[target]);
+        }
+        catch (Exception error)
+        {
+            AppPaths.LogError(error);
+            SystemSounds.Beep.Play();
+            return;
+        }
+        finally
+        {
+            isOpening = false;
+        }
+        // The overlay may have closed meanwhile.
+        if (overlay == null || overlay.Session != session)
+        {
+            if (next != draft) next.Dispose();
+            return;
+        }
         // Save the one left behind (only if it changed) before showing the next, so Recent's count is right.
         if (saves) CaptureStore.Save(session, FeedbackImage.Render(session));
         Present(next, screen!);
+        if (session != draft) session.Dispose();
     }
 
     public void Finish() => Close(Destination.Recent);
@@ -97,10 +236,11 @@ class Coordinator : IOverlayActions
         }
         var window = target != null ? AppActivator.FindWindow(target) : null;
         // Close first so the overlay is gone the moment you press the button.
-        Dismiss();
+        var left = CloseOverlay();
         var image = FeedbackImage.Render(session);
         // Saved before copying, so the markers and notes are kept in Recent even if the copy fails.
         CaptureStore.Save(session, image);
+        Release(left);
         if (destination == Destination.Recent) return;
         if (!CopyToClipboard(image))
         {
@@ -157,10 +297,35 @@ class Coordinator : IOverlayActions
         }
     }
 
-    private void Dismiss()
+    private void Dismiss() => Release(CloseOverlay());
+
+    /// Closes the overlay, returning the captures it had open, to let go of once they're saved.
+    private AnnotationSession?[] CloseOverlay()
     {
+        AnnotationSession?[] open = [overlay?.Session, draft];
         overlay?.CloseForGood();
         overlay = null;
         draft = null;
+        return open;
+    }
+
+    /// Closes recordings, deleting temporary ones that weren't kept.
+    private static void Release(AnnotationSession?[] sessions)
+    {
+        foreach (var session in sessions.Distinct()) session?.Dispose();
+    }
+
+    /// After something unexpected: stops any recording and closes the overlay, so nothing is left covering the screen.
+    public void Reset()
+    {
+        _ = CancelRecording();
+        Dismiss();
+    }
+
+    /// Before quitting: a recording in progress is stopped and its movie deleted.
+    public async Task Quit()
+    {
+        await CancelRecording();
+        Dismiss();
     }
 }

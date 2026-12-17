@@ -30,7 +30,7 @@ record HistoryPosition(int? Index, int Count, bool HasDraft)
 }
 
 /// Covers the screen: the blurred desktop, the frozen window with markers on top, a note bubble beside the
-/// selected marker, and the toolbar at the bottom.
+/// selected marker, and the toolbar at the bottom. A recording also gets a timeline to pick frames from.
 class OverlayWindow : Window
 {
     public const double ToolbarHeight = 54;
@@ -42,7 +42,14 @@ class OverlayWindow : Window
     private readonly Image image = new();
     private readonly MarkerCanvas canvas;
     private readonly OverlayToolbar toolbar;
+    private readonly RecordingTimeline timeline;
     private NoteBubble? bubble;
+    /// Showing the whole recorded screen to choose the crop, instead of annotating.
+    private bool isCropping;
+    /// The crop being dragged out, set when the drag ends.
+    private Rect? cropDraft;
+    /// The recording frame the canvas was last drawn for.
+    private long? shownTime;
     /// The list of apps for Copy & Open, while it's open.
     private Border? dropdown;
     /// Set when a click closed the list, so its button-up is ignored too.
@@ -63,6 +70,7 @@ class OverlayWindow : Window
         Title = "Show & Tell";
         canvas = new MarkerCanvas(this);
         toolbar = new OverlayToolbar(actions);
+        timeline = new RecordingTimeline(() => Refresh(), ToggleCrop);
 
         // The desktop blurs and dims behind the screenshot, so it's clear you're annotating a capture.
         var shrink = 1.0 / 8;
@@ -81,6 +89,7 @@ class OverlayWindow : Window
         root.Children.Add(backdrop);
         root.Children.Add(image);
         root.Children.Add(canvas);
+        root.Children.Add(timeline);
         root.Children.Add(toolbar);
         Content = root;
         root.SizeChanged += (_, _) =>
@@ -118,6 +127,7 @@ class OverlayWindow : Window
 
     public void CloseForGood()
     {
+        if (session != null) session.Changed -= OnSessionChanged;
         closingForGood = true;
         Close();
     }
@@ -127,10 +137,19 @@ class OverlayWindow : Window
     /// Shows a capture, replacing the one on screen when stepping through Recent.
     public void Show(AnnotationSession session, HistoryPosition history)
     {
-        if (this.session != null) canvas.EndDrag();
+        if (this.session != null)
+        {
+            canvas.EndDrag();
+            this.session.Changed -= OnSessionChanged;
+        }
         this.session = session;
         this.history = history;
-        image.Source = session.Capture.Image;
+        session.Changed += OnSessionChanged;
+        isCropping = false;
+        cropDraft = null;
+        timeline.Visibility = session.Recording != null ? Visibility.Visible : Visibility.Collapsed;
+        // Before the window first shows, so the timeline never draws without a recording.
+        if (session.Recording != null) timeline.Show(session, isCropping);
         if (!IsVisible)
         {
             SourceInitialized += (_, _) => Cover();
@@ -151,10 +170,22 @@ class OverlayWindow : Window
         Native.SetWindowPos(new WindowInteropHelper(this).Handle, Native.HwndTopmost, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0);
     }
 
+    /// A recording frame was decoded, or the timeline's pictures arrived. A drag on the frame that was showing ends.
+    private void OnSessionChanged()
+    {
+        if (session.Time != shownTime) canvas.EndDrag();
+        Refresh();
+    }
+
     // MARK: Layout
 
     private Size ScreenSize => new(root.ActualWidth, root.ActualHeight);
-    private double ControlsTop => ScreenSize.Height - ScreenMargin - ToolbarHeight;
+    /// The timeline, for a recording, and the toolbar under it.
+    private double ControlsHeight => ToolbarHeight + (session.Recording != null ? RecordingTimeline.TotalHeight + 10 : 0);
+    private double ControlsTop => ScreenSize.Height - ScreenMargin - ControlsHeight;
+    private double ToolbarTop => ScreenSize.Height - ScreenMargin - ToolbarHeight;
+    /// What the canvas shows, in points: the screenshot, or the whole recorded screen while cropping.
+    private Size CanvasSize => isCropping ? session.SourceBounds : session.Bounds;
 
     /// The screenshot is shown a little smaller than the real window, so it reads as a capture rather than the live
     /// app, and smaller still if needed to fit above the toolbar.
@@ -162,7 +193,7 @@ class OverlayWindow : Window
     {
         get
         {
-            var window = session.Bounds;
+            var window = CanvasSize;
             return Math.Min(0.9, Math.Min((ControlsTop - ToolbarGap - ScreenMargin) / window.Height, (ScreenSize.Width - ScreenMargin * 2) / window.Width));
         }
     }
@@ -172,7 +203,7 @@ class OverlayWindow : Window
     {
         get
         {
-            var size = new Size(session.Bounds.Width * Zoom, session.Bounds.Height * Zoom);
+            var size = new Size(CanvasSize.Width * Zoom, CanvasSize.Height * Zoom);
             var space = ControlsTop - ToolbarGap - ScreenMargin;
             return new Rect(new Point((ScreenSize.Width - size.Width) / 2, ScreenMargin + (space - size.Height) / 2), size);
         }
@@ -193,7 +224,11 @@ class OverlayWindow : Window
         }
         toolbar.Measure(new Size(double.PositiveInfinity, ToolbarHeight));
         Canvas.SetLeft(toolbar, (ScreenSize.Width - toolbar.DesiredSize.Width) / 2);
-        Canvas.SetTop(toolbar, ControlsTop);
+        Canvas.SetTop(toolbar, ToolbarTop);
+        // As wide as the screenshot, within reason.
+        timeline.Width = Math.Min(Math.Max(rect.Width, 640), ScreenSize.Width - ScreenMargin * 2);
+        Canvas.SetLeft(timeline, (ScreenSize.Width - timeline.Width) / 2);
+        Canvas.SetTop(timeline, ControlsTop);
         PlaceBubble();
     }
 
@@ -202,18 +237,28 @@ class OverlayWindow : Window
     /// Redraws after a change: markers, the note bubble for the selected marker, and the toolbar for a new style.
     public void Refresh(bool styleChanged = false)
     {
+        // While cropping, the whole screen; otherwise just the cropped part.
+        var shown = isCropping ? session.Image : session.Capture.Image;
+        if (image.Source != shown)
+        {
+            image.Source = shown;
+            Layout();
+        }
+        if (session.Recording != null) timeline.Show(session, isCropping);
+        shownTime = session.Time;
         canvas.InvalidateVisual();
         if (styleChanged)
         {
             toolbar.Show(session.Style, history, style => { session.Style = style; Refresh(styleChanged: true); }, ToggleDropdown);
             Layout();
         }
-        if (session.Selected?.Id != bubbleFor)
+        var noteFor = isCropping ? null : session.Selected?.Id;
+        if (noteFor != bubbleFor)
         {
             if (bubble != null) root.Children.Remove(bubble);
             bubble = null;
-            bubbleFor = session.Selected?.Id;
-            if (session.Selected is { } marker)
+            bubbleFor = noteFor;
+            if (noteFor != null && session.Selected is { } marker)
             {
                 var id = marker.Id;
                 bubble = new NoteBubble(marker.Note, note =>
@@ -248,7 +293,7 @@ class OverlayWindow : Window
         // Its right edge lines up with the chevron's, just above the toolbar.
         var chevron = toolbar.Chevron!.TransformToAncestor(root).TransformBounds(new Rect(toolbar.Chevron.RenderSize));
         Canvas.SetLeft(dropdown, chevron.Right - dropdown.DesiredSize.Width);
-        Canvas.SetTop(dropdown, ControlsTop - 10 - dropdown.DesiredSize.Height);
+        Canvas.SetTop(dropdown, ToolbarTop - 10 - dropdown.DesiredSize.Height);
     }
 
     private void CloseDropdown()
@@ -265,10 +310,25 @@ class OverlayWindow : Window
         canvas.Focus();
     }
 
-    /// A new marker opens its note ready for typing.
+    /// Switches between choosing the crop and annotating.
+    private void ToggleCrop()
+    {
+        canvas.EndDrag();
+        isCropping = !isCropping;
+        cropDraft = null;
+        session.SelectedId = null;
+        Refresh();
+        canvas.Focus();
+    }
+
+    /// A new marker opens its note ready for typing. A recording keeps at most six frames, so a seventh can't be marked.
     public void Create(Marker marker)
     {
-        session.Add(marker);
+        if (!session.Add(marker))
+        {
+            System.Media.SystemSounds.Beep.Play();
+            return;
+        }
         Refresh();
         // The note can take typing once it's in the window.
         if (bubble is { } note) note.Loaded += (_, _) => note.StartTyping();
@@ -288,6 +348,7 @@ class OverlayWindow : Window
         {
             case (Key.Escape, ModifierKeys.None):
                 if (dropdown != null) CloseDropdown();
+                else if (isCropping) ToggleCrop();
                 else if (session.SelectedId != null) Select(null);
                 else actions.Finish();
                 break;
@@ -312,7 +373,23 @@ class OverlayWindow : Window
                 session.Redo();
                 Refresh();
                 break;
-            case (Key.Delete or Key.Back, ModifierKeys.None) when !typing:
+            // A recording's previous and next frame, or a second at a time with Shift. Arrows move the cursor while typing.
+            case (Key.Left or Key.Right, ModifierKeys.None or ModifierKeys.Shift) when !typing && session.Recording != null:
+                var direction = key == Key.Left ? -1 : 1;
+                if (modifiers == ModifierKeys.Shift) session.StepSeconds(direction);
+                else session.Step(direction);
+                Refresh();
+                break;
+            // Its previous and next kept frames.
+            case (Key.Up or Key.Down, ModifierKeys.None) when !typing && session.Recording != null:
+                session.JumpToKeptFrame(key == Key.Up ? -1 : 1);
+                Refresh();
+                break;
+            case (Key.Space, ModifierKeys.None) when !typing && session.Recording != null && !isCropping:
+                session.ToggleKeep();
+                Refresh();
+                break;
+            case (Key.Delete or Key.Back, ModifierKeys.None) when !typing && !isCropping:
                 session.RemoveSelected();
                 Refresh();
                 break;
@@ -329,7 +406,8 @@ class OverlayWindow : Window
                 break;
             // Enter edits the selected marker's note; with nothing selected it copies the image.
             case (Key.Enter, ModifierKeys.None) when !typing:
-                if (session.SelectedId != null) bubble?.StartTyping();
+                if (isCropping) ToggleCrop();
+                else if (session.SelectedId != null) bubble?.StartTyping();
                 else actions.Copy();
                 break;
             default:
@@ -409,10 +487,12 @@ class OverlayWindow : Window
         private Marker? hovered;
         private Drag? drag;
 
-        /// What a press on the screenshot turned into. `Before` is the markers as they were, for undo.
-        private record Drag(DragKind Kind, Point Start, Marker? Original = null, Corner? Corner = null, ImmutableList<Marker>? Before = null);
+        /// What a press on the screenshot turned into. `Before` is the frames as they were, for undo. While cropping,
+        /// `Original` is the crop being moved and `Anchor` the corner that stays put while another is dragged.
+        private record Drag(DragKind Kind, Point Start, Marker? Original = null, Corner? Corner = null, ImmutableList<Frame>? Before = null,
+                            Rect? Crop = null, Point? Anchor = null);
 
-        private enum DragKind { Undecided, Drawing, Moving, Resizing }
+        private enum DragKind { Undecided, Drawing, Moving, Resizing, NewCrop, MovingCrop, ResizingCrop }
 
         public MarkerCanvas(OverlayWindow overlay)
         {
@@ -436,9 +516,68 @@ class OverlayWindow : Window
             dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
             dc.PushClip(new RectangleGeometry(new Rect(RenderSize)));
             dc.PushTransform(new ScaleTransform(overlay.Zoom, overlay.Zoom));
-            Session.Style.Paint(dc, Session.Markers, Session.Bounds, Session.SelectedId, drag == null ? hovered?.Id : null, Session.Draft);
+            var crop = Session.Crop;
+            // Clicks are in display points, and drawn under the markers.
+            if (Session.Recording is { } recording && Session.Time is { } time)
+            {
+                dc.PushTransform(overlay.isCropping ? Transform.Identity : new TranslateTransform(-crop.X, -crop.Y));
+                recording.PaintClicks(dc, time, 1);
+                dc.Pop();
+            }
+            if (overlay.isCropping)
+            {
+                // Markers where they'll be, and everything outside the crop dimmed.
+                dc.PushTransform(new TranslateTransform(crop.X, crop.Y));
+                Session.Style.Paint(dc, Session.Markers, Session.Bounds, firstNumber: Session.FirstNumber);
+                dc.Pop();
+                var shown = overlay.cropDraft ?? crop;
+                var outside = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(Session.SourceBounds)), new RectangleGeometry(shown));
+                dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(140, 0, 0, 0)), null, outside);
+                var zoom = overlay.Zoom;
+                dc.DrawRectangle(null, new Pen(Brushes.White, 2 / zoom), shown);
+                var handle = 10 / zoom;
+                foreach (var corner in CropCorners(shown))
+                    dc.DrawRectangle(Brushes.White, null, new Rect(corner.X - handle / 2, corner.Y - handle / 2, handle, handle));
+            }
+            else
+            {
+                Session.Style.Paint(dc, Session.Markers, Session.Bounds, Session.SelectedId, drag == null ? hovered?.Id : null, Session.Draft, Session.FirstNumber);
+            }
             dc.Pop();
             dc.Pop();
+        }
+
+        private static Point[] CropCorners(Rect rect) => [rect.TopLeft, rect.TopRight, rect.BottomLeft, rect.BottomRight];
+
+        /// Crop dragging: from a corner resizes, from inside moves, from outside draws a new crop.
+        private void StartCropDrag(Point point)
+        {
+            var crop = Session.Crop;
+            var reach = 14 / overlay.Zoom;
+            if (CropCorners(crop).Where(corner => (corner - point).Length <= reach).Select(corner => (Point?)corner).FirstOrDefault() is { } grabbed)
+                drag = new Drag(DragKind.ResizingCrop, point, Anchor: new Point(grabbed.X == crop.Left ? crop.Right : crop.Left, grabbed.Y == crop.Top ? crop.Bottom : crop.Top));
+            else if (crop.Contains(point))
+                drag = new Drag(DragKind.MovingCrop, point, Crop: crop);
+            else
+                drag = new Drag(DragKind.NewCrop, point, Anchor: point.ClampedTo(Session.SourceBounds));
+        }
+
+        private void DragCrop(Point point)
+        {
+            var screen = Session.SourceBounds;
+            switch (drag!.Kind)
+            {
+                case DragKind.NewCrop or DragKind.ResizingCrop:
+                    overlay.cropDraft = new Rect(drag.Anchor!.Value, point.ClampedTo(screen));
+                    break;
+                case DragKind.MovingCrop:
+                    var original = drag.Crop!.Value;
+                    var moved = original.TopLeft + (point - drag.Start);
+                    overlay.cropDraft = new Rect(
+                        new Point(Math.Clamp(moved.X, 0, screen.Width - original.Width), Math.Clamp(moved.Y, 0, screen.Height - original.Height)), original.Size);
+                    break;
+            }
+            InvalidateVisual();
         }
 
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
@@ -446,11 +585,13 @@ class OverlayWindow : Window
             Focus();
             CaptureMouse();
             var point = PointOf(e);
-            if (Session.ResizeHandleAt(point) is { } corner)
-                drag = new Drag(DragKind.Resizing, point, Session.Selected, corner, Session.Markers);
+            if (overlay.isCropping)
+                StartCropDrag(point);
+            else if (Session.ResizeHandleAt(point) is { } corner)
+                drag = new Drag(DragKind.Resizing, point, Session.Selected, corner, Session.Frames);
             else if (Session.MarkerAt(point) is { } marker)
             {
-                drag = new Drag(DragKind.Moving, point, marker, Before: Session.Markers);
+                drag = new Drag(DragKind.Moving, point, marker, Before: Session.Frames);
                 overlay.Select(marker.Id);
             }
             else
@@ -461,6 +602,13 @@ class OverlayWindow : Window
         protected override void OnMouseMove(MouseEventArgs e)
         {
             var point = PointOf(e);
+            if (overlay.isCropping)
+            {
+                if (drag != null) DragCrop(point);
+                else Cursor = CropCorners(Session.Crop).Any(corner => (corner - point).Length <= 14 / overlay.Zoom) ? Cursors.SizeNWSE
+                    : Session.Crop.Contains(point) ? Cursors.SizeAll : Cursors.Cross;
+                return;
+            }
             if (drag == null)
             {
                 var marker = Session.MarkerAt(point);
@@ -516,6 +664,7 @@ class OverlayWindow : Window
             drag = null;
             if (IsMouseCaptured) ReleaseMouseCapture();
             Session.Draft = null;
+            overlay.cropDraft = null;
             RecordUndoIfChanged(ended);
             overlay.Refresh();
         }
@@ -538,6 +687,11 @@ class OverlayWindow : Window
             ReleaseMouseCapture();
             switch (ended.Kind)
             {
+                case DragKind.NewCrop or DragKind.MovingCrop or DragKind.ResizingCrop:
+                    if (overlay.cropDraft is { } crop) Session.SetCrop(crop);
+                    overlay.cropDraft = null;
+                    overlay.Refresh();
+                    break;
                 case DragKind.Moving or DragKind.Resizing:
                     RecordUndoIfChanged(ended);
                     break;

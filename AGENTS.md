@@ -22,7 +22,7 @@ Push main with `scripts/push.sh`, not `git push`: it pushes, then releases the n
 
 ## Windows
 
-`windows/` is a separate C# and WPF version for one Windows 11 machine, `unit-e-michael` (linked in T3 Code), with Copy & Open buttons for T3 Code and Slack. It's screenshots only: no recording or replay, no settings window, no updater. Keep its behaviour and look in step with the Mac app where they overlap, and keep `capture.json` in the same format.
+`windows/` is a separate C# and WPF version for one Windows 11 machine, `unit-e-michael` (linked in T3 Code), with Copy & Open buttons for T3 Code and Slack. It captures windows and records the screen (Ctrl+Alt+Shift+R, with Windows.Graphics.Capture and Media Foundation through Vortice), but has no 30-second replay, no settings window and no updater. A recording is saved as `recording.mp4` rather than `.mov`. Keep its behaviour and look in step with the Mac app where they overlap, and keep `capture.json` in the same format.
 
 It compiles on the Mac (`dotnet build` in `windows/`), but can only run on Windows: test it there through a delegated agent, which installs it with `windows\install.ps1`. Never let a test send a message in T3 Code or Slack.
 

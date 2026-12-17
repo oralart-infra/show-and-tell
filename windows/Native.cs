@@ -7,7 +7,7 @@ namespace ShowAndTell;
 static class Native
 {
     public const int WmHotKey = 0x0312;
-    public const uint ModControl = 0x2, ModShift = 0x4, ModNoRepeat = 0x4000;
+    public const uint ModAlt = 0x1, ModControl = 0x2, ModShift = 0x4, ModNoRepeat = 0x4000;
     public const int SwRestore = 9;
     public const int DwmExtendedFrameBounds = 9, DwmCloaked = 14;
     public const int GwlExStyle = -20;

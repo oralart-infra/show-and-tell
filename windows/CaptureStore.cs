@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Windows;
@@ -10,16 +11,28 @@ record SavedMarker(MarkerKind Kind, Rect Rect, string Note);
 
 record SavedStyle(Tint Tint, int Size);
 
-/// A capture on disk, in the Mac app's `capture.json` format.
-/// `Style` is missing from captures the Mac app saved before marker styles existed.
-record SavedCapture(Guid Id, DateTime Date, string AppName, string? WindowTitle, Rect Frame, SavedMarker[] Markers, SavedStyle? Style)
+/// A frame kept from a recording, saved as `{timeValue, timescale, markers}` like the Mac app's: its time in the movie,
+/// exactly, so the same frame comes back. Windows writes times in 100-nanosecond ticks.
+record SavedFrame(long TimeValue, int Timescale, SavedMarker[] Markers)
+{
+    public long Ticks => (long)((Int128)TimeValue * TimeSpan.TicksPerSecond / Timescale);
+}
+
+/// The frames picked from a screen recording, how they're cropped (in display points), and the clicks drawn on them.
+record SavedRecording(Rect Crop, SavedFrame[] Frames, Click[]? Clicks);
+
+/// A capture on disk, in the Mac app's `capture.json` format. `Frame` is where the window (or the recorded display) was.
+/// `Markers` is a screenshot's; a recording's are on its frames. `Style` is missing from captures the Mac app saved
+/// before marker styles existed.
+record SavedCapture(Guid Id, DateTime Date, string AppName, string? WindowTitle, Rect Frame, SavedMarker[] Markers, SavedStyle? Style,
+                    SavedRecording? Recording = null)
 {
     [JsonIgnore]
     public string DisplayDate => Date.ToLocalTime() is var local && local.Date == DateTime.Today ? $"{local:t}" : $"{local:d MMM}, {local:t}";
 }
 
-/// Keeps the 20 most recent captures in %LOCALAPPDATA%\Show & Tell\Captures, one folder each:
-/// `window.png` (unannotated), `capture.json` (markers and notes) and `thumbnail.png` (the sent image, small).
+/// Keeps the 20 most recent captures in %LOCALAPPDATA%\Show & Tell\Captures, one folder each: `window.png` (unannotated)
+/// or `recording.mp4` (a screen recording), `capture.json` (markers and notes) and `thumbnail.png` (the sent image, small).
 static class CaptureStore
 {
     private const int Limit = 20;
@@ -41,15 +54,28 @@ static class CaptureStore
     {
         var id = session.SavedId ??= Guid.NewGuid();
         var index = Captures.FindIndex(capture => capture.Id == id);
+        var source = session.Source;
         var saved = new SavedCapture(
-            id, index >= 0 ? Captures[index].Date : DateTime.UtcNow, session.Capture.AppName, session.Capture.WindowTitle, session.Capture.Frame,
-            [.. session.Markers.Select(marker => new SavedMarker(marker.Kind, marker.Rect, marker.Note))],
-            new SavedStyle(session.Style.Tint, (int)session.Style.Size));
+            id, index >= 0 ? Captures[index].Date : DateTime.UtcNow, source.AppName, source.WindowTitle, source.Frame,
+            session.Recording == null ? Saved(session.Frames[0].Markers) : [],
+            new SavedStyle(session.Style.Tint, (int)session.Style.Size),
+            session.Recording is { } recording
+                ? new SavedRecording(session.Crop, [.. session.Frames.Select(frame => new SavedFrame(frame.Time!.Value, (int)TimeSpan.TicksPerSecond, Saved(frame.Markers)))],
+                                     [.. recording.Clicks])
+                : null);
 
         var folder = FolderOf(id);
         Directory.CreateDirectory(folder);
-        var window = Path.Combine(folder, "window.png");
-        if (!File.Exists(window)) File.WriteAllBytes(window, Images.Png(session.Capture.Image));
+        if (session.Recording is { } movie)
+        {
+            var file = Path.Combine(folder, "recording.mp4");
+            if (!File.Exists(file)) File.Copy(movie.Path, file);
+        }
+        else
+        {
+            var window = Path.Combine(folder, "window.png");
+            if (!File.Exists(window)) File.WriteAllBytes(window, Images.Png(source.Image));
+        }
         var shrink = Math.Min(480.0 / Math.Max(sent.PixelWidth, sent.PixelHeight), 1);
         File.WriteAllBytes(ThumbnailOf(id), Images.Png(new TransformedBitmap(sent, new ScaleTransform(shrink, shrink))));
         AppPaths.WriteAllText(Path.Combine(folder, "capture.json"), JsonSerializer.Serialize(saved, Json));
@@ -59,16 +85,50 @@ static class CaptureStore
         foreach (var old in Captures.Skip(Limit).ToList()) Delete(old.Id);
     }
 
-    /// The saved capture ready to annotate again.
-    public static AnnotationSession Restore(SavedCapture saved) => AnnotationSession.Reopened(
-        new CapturedWindow(Images.Load(Path.Combine(FolderOf(saved.Id), "window.png")), saved.Frame, saved.AppName, saved.WindowTitle),
-        saved.Id,
-        saved.Markers.Select(marker => new Marker(marker.Kind, marker.Rect, marker.Note)),
-        saved.Style is { } style ? new MarkerStyle(style.Tint, (MarkerSize)style.Size) : MarkerStyle.LastUsed);
+    private static SavedMarker[] Saved(IEnumerable<Marker> markers) => [.. markers.Select(marker => new SavedMarker(marker.Kind, marker.Rect, marker.Note))];
+
+    private static IEnumerable<Marker> Restored(IEnumerable<SavedMarker> markers) => markers.Select(marker => new Marker(marker.Kind, marker.Rect, marker.Note));
+
+    private static MarkerStyle StyleOf(SavedCapture saved) =>
+        saved.Style is { } style ? new MarkerStyle(style.Tint, (MarkerSize)style.Size) : MarkerStyle.LastUsed;
+
+    /// The saved capture ready to annotate again; a recording has its kept frames decoded again from the movie.
+    public static async Task<AnnotationSession> Restore(SavedCapture saved)
+    {
+        var folder = FolderOf(saved.Id);
+        if (saved.Recording is not { } savedRecording)
+        {
+            var window = new CapturedWindow(Images.Load(Path.Combine(folder, "window.png")), saved.Frame, saved.AppName, saved.WindowTitle);
+            return new AnnotationSession(window, Restored(saved.Markers), saved.Id, StyleOf(saved));
+        }
+        var recording = await Recording.Open(Path.Combine(folder, "recording.mp4"), savedRecording.Clicks ?? [], deletesFile: false);
+        try
+        {
+            var frames = ImmutableList.CreateBuilder<Frame>();
+            foreach (var frame in savedRecording.Frames)
+                frames.Add(new Frame(frame.Ticks, await recording.Image(frame.Ticks), [.. Restored(frame.Markers)]));
+            var time = frames.Count > 0 ? frames[0].Time!.Value : recording.Times[0];
+            var image = frames.Count > 0 ? frames[0].Image : await recording.Image(time);
+            var display = new CapturedWindow(image, saved.Frame, saved.AppName, saved.WindowTitle);
+            return new AnnotationSession(recording, display, savedRecording.Crop, frames.ToImmutable(), time, saved.Id, StyleOf(saved));
+        }
+        catch
+        {
+            recording.Dispose();
+            throw;
+        }
+    }
 
     public static void Delete(Guid id)
     {
-        if (Directory.Exists(FolderOf(id))) Directory.Delete(FolderOf(id), recursive: true);
+        try
+        {
+            if (Directory.Exists(FolderOf(id))) Directory.Delete(FolderOf(id), recursive: true);
+        }
+        catch (IOException)
+        {
+            // Open in the overlay right now; its folder stays on disk.
+        }
         Captures.RemoveAll(capture => capture.Id == id);
     }
 
@@ -76,7 +136,7 @@ static class CaptureStore
     public static string ThumbnailOf(Guid id) => Path.Combine(FolderOf(id), "thumbnail.png");
 
     /// Each capture on its own, so a damaged one is left out instead of keeping the rest from loading.
-    /// A folder without both files wasn't finished being saved, or is a Mac screen recording, which has no window.png.
+    /// A folder without its picture or movie wasn't finished being saved, or is from the Mac, whose recordings are .mov.
     private static List<SavedCapture> Load()
     {
         Directory.CreateDirectory(Root);
@@ -84,10 +144,12 @@ static class CaptureStore
         foreach (var folder in Directory.GetDirectories(Root))
         {
             var file = Path.Combine(folder, "capture.json");
-            if (!File.Exists(file) || !File.Exists(Path.Combine(folder, "window.png"))) continue;
+            if (!File.Exists(file)) continue;
             try
             {
-                if (JsonSerializer.Deserialize<SavedCapture>(File.ReadAllText(file), Json) is { } capture) captures.Add(capture);
+                if (JsonSerializer.Deserialize<SavedCapture>(File.ReadAllText(file), Json) is { } capture
+                    && File.Exists(Path.Combine(folder, capture.Recording == null ? "window.png" : "recording.mp4")))
+                    captures.Add(capture);
             }
             catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException)
             {

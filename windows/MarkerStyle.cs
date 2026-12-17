@@ -69,8 +69,10 @@ record MarkerStyle(Tint Tint = Tint.Red, MarkerSize Size = MarkerSize.Medium)
             Math.Clamp(marker.Rect.Y, Math.Min(inset, bounds.Height / 2), Math.Max(bounds.Height - inset, bounds.Height / 2)));
     }
 
-    /// Draws in window points; scale with a transform.
-    public void Paint(DrawingContext dc, IReadOnlyList<Marker> markers, Size bounds, Guid? selected = null, Guid? hovered = null, Rect? draft = null)
+    /// Draws in window points; scale with a transform. Numbers start at `firstNumber`, since a recording numbers its
+    /// markers across all its frames.
+    public void Paint(DrawingContext dc, IReadOnlyList<Marker> markers, Size bounds, Guid? selected = null, Guid? hovered = null, Rect? draft = null,
+                      int firstNumber = 1)
     {
         // Boxes first so pins sit on top of their outlines.
         foreach (var kind in new[] { MarkerKind.Box, MarkerKind.Pin })
@@ -80,7 +82,7 @@ record MarkerStyle(Tint Tint = Tint.Red, MarkerSize Size = MarkerSize.Medium)
                 var marker = markers[i];
                 if (marker.Kind != kind) continue;
                 if (kind == MarkerKind.Box) PaintBox(dc, marker.Rect, marker.Id == selected, marker.Id == hovered);
-                PaintBadge(dc, i + 1, BadgeCenter(marker, bounds), marker.Id == selected, marker.Id == hovered);
+                PaintBadge(dc, firstNumber + i, BadgeCenter(marker, bounds), marker.Id == selected, marker.Id == hovered);
             }
         }
         if (draft is { } rect) PaintBox(dc, rect, false, false);

@@ -5,13 +5,20 @@ using Forms = System.Windows.Forms;
 
 namespace ShowAndTell;
 
-/// A tray app: Ctrl+Shift+2 captures the front window to annotate.
+/// A tray app: Ctrl+Shift+2 captures the front window to annotate; Ctrl+Alt+Shift+R records the screen to pick frames from.
 static class Program
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
-    /// Whether Ctrl+Shift+2 is Show & Tell's, rather than another app's.
-    private static bool hasShortcut;
+    /// The global shortcuts, and whether each is Show & Tell's rather than another app's.
+    private static readonly Shortcut Capture = new(1, "Ctrl+Shift+2", Native.ModControl | Native.ModShift, '2');
+    private static readonly Shortcut Record = new(2, "Ctrl+Alt+Shift+R", Native.ModControl | Native.ModAlt | Native.ModShift, 'R');
+
+    private record Shortcut(int Id, string Name, uint Modifiers, uint Key)
+    {
+        public bool IsTaken { get; set; }
+        public string Label => IsTaken ? $"{Name} is taken" : Name;
+    }
 
     [STAThread]
     static void Main()
@@ -25,8 +32,8 @@ static class Program
         app.DispatcherUnhandledException += (_, e) =>
         {
             e.Handled = true;
-            File.AppendAllText(AppPaths.File("errors.txt"), $"{DateTime.Now:s} {e.Exception}\n\n");
-            Coordinator.Shared.Discard();
+            AppPaths.LogError(e.Exception);
+            Coordinator.Shared.Reset();
         };
 
         using var tray = new Forms.NotifyIcon
@@ -46,21 +53,21 @@ static class Program
 
         // A message-only window to receive the shortcut.
         using var receiver = new HwndSource(new HwndSourceParameters("Show & Tell") { ParentWindow = -3 });
-        receiver.AddHook((nint _, int message, nint _, nint _, ref bool handled) =>
+        receiver.AddHook((nint _, int message, nint wParam, nint _, ref bool handled) =>
         {
-            if (message == Native.WmHotKey)
-            {
-                handled = true;
-                Coordinator.Shared.ToggleCapture();
-            }
+            if (message != Native.WmHotKey) return 0;
+            handled = true;
+            if (wParam == Capture.Id) Coordinator.Shared.ToggleCapture();
+            else if (wParam == Record.Id) Coordinator.Shared.ToggleRecording();
             return 0;
         });
-        // Another app may already have the shortcut: then capturing is still there in the tray menu.
-        hasShortcut = Native.RegisterHotKey(receiver.Handle, 1, Native.ModControl | Native.ModShift | Native.ModNoRepeat, '2');
-        if (!hasShortcut)
+        // Another app may already have a shortcut: then it's still there in the tray menu.
+        foreach (var shortcut in new[] { Capture, Record })
+            shortcut.IsTaken = !Native.RegisterHotKey(receiver.Handle, shortcut.Id, shortcut.Modifiers | Native.ModNoRepeat, shortcut.Key);
+        if (new[] { Capture, Record }.Where(shortcut => shortcut.IsTaken).Select(shortcut => shortcut.Name).ToList() is [_, ..] taken)
         {
-            tray.ShowBalloonTip(10_000, "Ctrl+Shift+2 is taken",
-                "Another app is using Show & Tell's shortcut. Capture from this icon's menu instead.", Forms.ToolTipIcon.Warning);
+            tray.ShowBalloonTip(10_000, $"{string.Join(" and ", taken)} {(taken.Count > 1 ? "are" : "is")} taken",
+                "Another app is using Show & Tell's shortcut. Use this icon's menu instead.", Forms.ToolTipIcon.Warning);
         }
 
         app.Run();
@@ -72,7 +79,10 @@ static class Program
         menu.Items.Add(new Forms.ToolStripMenuItem("Capture Front Window", null,
             // Once the menu has gone, so the window behind it is in front again.
             (_, _) => app.Dispatcher.BeginInvoke(Coordinator.Shared.ToggleCapture, System.Windows.Threading.DispatcherPriority.ApplicationIdle))
-        { ShortcutKeyDisplayString = hasShortcut ? "Ctrl+Shift+2" : "Ctrl+Shift+2 is taken" });
+        { ShortcutKeyDisplayString = Capture.Label });
+        menu.Items.Add(new Forms.ToolStripMenuItem(Coordinator.Shared.IsRecording ? "Stop Recording" : "Record Screen", null,
+            (_, _) => app.Dispatcher.BeginInvoke(Coordinator.Shared.ToggleRecording, System.Windows.Threading.DispatcherPriority.ApplicationIdle))
+        { ShortcutKeyDisplayString = Record.Label });
 
         var recent = new Forms.ToolStripMenuItem("Recent");
         foreach (var saved in CaptureStore.Captures)
@@ -97,7 +107,11 @@ static class Program
             else run.SetValue("Show & Tell", $"\"{exe}\"");
         };
         menu.Items.Add(login);
-        menu.Items.Add("Quit Show && Tell", null, (_, _) => app.Shutdown());
+        menu.Items.Add("Quit Show && Tell", null, async (_, _) =>
+        {
+            await Coordinator.Shared.Quit();
+            app.Shutdown();
+        });
     }
 
     /// Shrunk to fit a row 32 pixels tall and at most 64 wide, keeping its shape. The row shows it at this size
