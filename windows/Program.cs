@@ -1,67 +1,105 @@
 using System.ComponentModel;
-using System.Drawing.Imaging;
 using System.Windows.Interop;
+using Microsoft.Win32;
+using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
 
 namespace ShowAndTell;
 
-/// Test app for the risky parts: Ctrl+Shift+2 captures the front window, copies it and switches to
-/// T3 Code; Ctrl+Shift+3 does the same for Slack.
+/// A tray app: Ctrl+Shift+2 captures the front window to annotate.
 static class Program
 {
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
     [STAThread]
     static void Main()
     {
+        // One copy at a time; a second would fail to take the shortcut.
+        using var single = new Mutex(true, "Show & Tell", out var isFirst);
+        if (!isFirst) return;
+
         var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+        // Something unexpected: note it, and keep running rather than leave the screen covered.
+        app.DispatcherUnhandledException += (_, e) =>
+        {
+            e.Handled = true;
+            Directory.CreateDirectory(CaptureStore.AppFolder);
+            File.AppendAllText(Path.Combine(CaptureStore.AppFolder, "errors.txt"), $"{DateTime.Now:s} {e.Exception}\n\n");
+            Coordinator.Shared.Discard();
+        };
 
         using var tray = new Forms.NotifyIcon
         {
-            Icon = System.Drawing.SystemIcons.Application,
+            Icon = new Drawing.Icon(typeof(Program).Assembly.GetManifestResourceStream("AppIcon.ico")!, Forms.SystemInformation.SmallIconSize),
             Text = "Show & Tell",
             ContextMenuStrip = new Forms.ContextMenuStrip(),
             Visible = true,
         };
-        tray.ContextMenuStrip.Items.Add("Quit", null, (_, _) => app.Shutdown());
+        var menu = tray.ContextMenuStrip;
+        menu.Opening += (_, _) => FillMenu(menu, app);
+        FillMenu(menu, app);
+        tray.MouseClick += (_, e) =>
+        {
+            if (e.Button == Forms.MouseButtons.Left) HistoryWindow.ShowOrActivate();
+        };
 
         // A message-only window to receive the shortcut.
         using var receiver = new HwndSource(new HwndSourceParameters("Show & Tell") { ParentWindow = -3 });
-        receiver.AddHook((nint _, int message, nint id, nint _, ref bool handled) =>
+        receiver.AddHook((nint _, int message, nint _, nint _, ref bool handled) =>
         {
             if (message == Native.WmHotKey)
             {
                 handled = true;
-                CaptureAndSend(id == 1 ? SendTarget.T3Code : SendTarget.Slack);
+                Coordinator.Shared.ToggleCapture();
             }
             return 0;
         });
-        foreach (var (id, key) in new[] { (1, '2'), (2, '3') })
-        {
-            if (!Native.RegisterHotKey(receiver.Handle, id, Native.ModControl | Native.ModShift | Native.ModNoRepeat, key))
-                throw new Win32Exception();
-        }
+        if (!Native.RegisterHotKey(receiver.Handle, 1, Native.ModControl | Native.ModShift | Native.ModNoRepeat, '2'))
+            throw new Win32Exception();
 
-        Log.Write("Started");
         app.Run();
     }
 
-    private static async void CaptureAndSend(SendTarget target)
+    private static void FillMenu(Forms.ContextMenuStrip menu, System.Windows.Application app)
     {
-        try
+        menu.Items.Clear();
+        menu.Items.Add(new Forms.ToolStripMenuItem("Capture Front Window", null,
+            // Once the menu has gone, so the window behind it is in front again.
+            (_, _) => app.Dispatcher.BeginInvoke(Coordinator.Shared.ToggleCapture, System.Windows.Threading.DispatcherPriority.ApplicationIdle))
+        { ShortcutKeyDisplayString = "Ctrl+Shift+2" });
+
+        var recent = new Forms.ToolStripMenuItem("Recent");
+        foreach (var saved in CaptureStore.Captures)
         {
-            using var image = WindowCapture.FrontWindow();
-            var png = new MemoryStream();
-            image.Save(png, ImageFormat.Png);
-            // Electron reads the PNG; the bitmap is for apps that don't.
-            var data = new Forms.DataObject();
-            data.SetData("PNG", false, png);
-            data.SetImage(image);
-            Forms.Clipboard.SetDataObject(data, copy: true);
-            Log.Write($"Copied {image.Width}x{image.Height}");
-            await AppActivator.Activate(target);
+            recent.DropDownItems.Add(new Forms.ToolStripMenuItem($"{saved.AppName} — {saved.DisplayDate}", Thumbnail(saved),
+                (_, _) => Coordinator.Shared.Reopen(saved)));
         }
-        catch (Exception error)
+        if (CaptureStore.Captures.Count > 0) recent.DropDownItems.Add(new Forms.ToolStripSeparator());
+        recent.DropDownItems.Add("Show All…", null, (_, _) => HistoryWindow.ShowOrActivate());
+        menu.Items.Add(recent);
+        menu.Items.Add(new Forms.ToolStripSeparator());
+
+        var exe = Environment.ProcessPath!;
+        using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true)!;
+        var login = new Forms.ToolStripMenuItem("Open at Login") { Checked = key.GetValue("Show & Tell") is string path && path.Contains(exe) };
+        login.Click += (_, _) =>
         {
-            Log.Write($"Failed: {error}");
-        }
+            using var run = Registry.CurrentUser.OpenSubKey(RunKey, writable: true)!;
+            if (login.Checked) run.DeleteValue("Show & Tell", throwOnMissingValue: false);
+            else run.SetValue("Show & Tell", $"\"{exe}\"");
+        };
+        menu.Items.Add(login);
+        menu.Items.Add("Quit Show & Tell", null, (_, _) => app.Shutdown());
+    }
+
+    /// Menu rows draw images at their own size, so the thumbnail is shrunk to fit one.
+    private static Drawing.Image? Thumbnail(SavedCapture saved)
+    {
+        var path = CaptureStore.ThumbnailOf(saved.Id);
+        if (!File.Exists(path)) return null;
+        using var image = Drawing.Image.FromFile(path);
+        var height = 32;
+        var width = Math.Min(image.Width * height / Math.Max(image.Height, 1), 64);
+        return new Drawing.Bitmap(image, width, height);
     }
 }

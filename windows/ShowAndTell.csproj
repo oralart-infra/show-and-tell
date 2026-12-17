@@ -3,13 +3,15 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
-    <!-- For the tray icon and copying from the screen, which WPF has no equivalent of. -->
+    <!-- For the tray icon, screens and copying from the screen, which WPF has no equivalent of. -->
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>ShowAndTell</RootNamespace>
     <AssemblyName>ShowAndTell</AssemblyName>
+    <AssemblyTitle>Show &amp; Tell</AssemblyTitle>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>AppIcon.ico</ApplicationIcon>
     <!-- Lets it compile on a Mac. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <!-- DPI awareness comes from the manifest, since this is a WPF app. -->
@@ -17,5 +19,10 @@
   </PropertyGroup>
   <ItemGroup>
     <Using Include="System.IO" />
+    <!-- Their names clash with WPF's. -->
+    <Using Remove="System.Drawing" />
+    <Using Remove="System.Windows.Forms" />
+    <EmbeddedResource Include="AppIcon.ico" LogicalName="AppIcon.ico" />
+    <EmbeddedResource Include="../ShowAndTell/Send/Sounds/button.wav" LogicalName="button.wav" />
   </ItemGroup>
 </Project>

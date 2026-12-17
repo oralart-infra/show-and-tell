@@ -20,6 +20,14 @@ Push main with `scripts/push.sh`, not `git push`: it pushes, then releases the n
 
 `scripts/release.sh <version>` archives, signs with Developer ID (Xcode's cloud-managed certificate), notarizes, makes the DMG, writes Sparkle's `appcast.xml` and publishes both to a GitHub Release. Commit first; the build number is the commit count. Release notes are the `feat:`, `fix:` and `perf:` commit subjects since the last release, so write those for users. Setup and details are in README.md.
 
+## Windows
+
+`windows/` is a separate C# and WPF version for one Windows 11 machine, `unit-e-michael` (linked in T3 Code), pasting into T3 Code or Slack instead of Claude. It's screenshots only: no recording or replay, no settings window, no updater. Keep its behaviour and look in step with the Mac app where they overlap, and keep `capture.json` in the same format.
+
+It compiles on the Mac (`dotnet build` in `windows/`), but can only run on Windows: test it there through a delegated agent, which installs it with `windows\install.ps1`. Never let a test send a message in T3 Code or Slack.
+
+Prefix its commits `windows:`, not `feat:` or `fix:`, so they don't start a Mac release or appear in its release notes. `windows/AppIcon.ico` is the Mac icon's layers on its background; remake it if the icon changes.
+
 ## Demo
 
 `demo/<name>` are templates for the README GIF. The working demo is a separate Git repo at `../snapback-demo`, served on port 8766; select that folder in Claude before recording. `scripts/record-demo.sh <name>` replays `demo/takes/<name>.json` through the real annotation session (Debug builds only), using the take's exact window size. Click the visible Copy & Open Claude button, paste with ⌘V, then verify the single attached image and submit with no text after a short pause. The page reloads after Claude edits it. Read `demo/HANDOFF.md` for practical lessons and `demo/README.md` for setup and the tracked GIF exporter.

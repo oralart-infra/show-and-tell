@@ -50,6 +50,14 @@ Set your own team in `project.yml` (`DEVELOPMENT_TEAM`) to sign it.
 
 `scripts/dev.sh` builds, installs and relaunches a separate **Show & Tell Dev** app, so a development copy keeps its own permissions and settings next to a release install.
 
+## Windows
+
+`windows/` has a Windows 11 version for pasting into T3 Code or Slack: Ctrl+Shift+2 captures the front window, Ctrl+Enter copies and switches to T3 Code, Ctrl+Shift+Enter to Slack. It does screenshots only. It needs the [.NET 10 SDK](https://dotnet.microsoft.com/download); build and install it with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\install.ps1
+```
+
 ## Releasing
 
 One-time setup:

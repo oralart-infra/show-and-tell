@@ -3,15 +3,22 @@ using System.Runtime.InteropServices;
 namespace ShowAndTell;
 
 /// The Win32 calls .NET has no wrapper for.
-static partial class Native
+static class Native
 {
     public const int WmHotKey = 0x0312;
     public const uint ModControl = 0x2, ModShift = 0x4, ModNoRepeat = 0x4000;
     public const int SwRestore = 9;
-    public const int DwmExtendedFrameBounds = 9;
+    public const int DwmExtendedFrameBounds = 9, DwmCloaked = 14;
+    public const int GwlExStyle = -20;
+    public const int ExTransparent = 0x20, ExToolWindow = 0x80, ExNoActivate = 0x08000000;
+    public const uint SwpNoSize = 0x1, SwpNoActivate = 0x10;
+    public static readonly nint HwndTopmost = -1;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Rect { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Point { public int X, Y; }
 
     public delegate bool EnumWindowsCallback(nint window, nint parameter);
 
@@ -28,7 +35,17 @@ static partial class Native
     public static extern bool ShowWindow(nint window, int command);
 
     [DllImport("user32.dll")]
+    public static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
+
+    [DllImport("user32.dll")]
     public static extern bool IsIconic(nint window);
+
+    [DllImport("user32.dll")]
+    public static extern bool IsZoomed(nint window);
+
+    /// Whether the window is snapped to part of the screen.
+    [DllImport("user32.dll")]
+    public static extern bool IsWindowArranged(nint window);
 
     [DllImport("user32.dll")]
     public static extern bool IsWindowVisible(nint window);
@@ -40,9 +57,38 @@ static partial class Native
     public static extern uint GetWindowThreadProcessId(nint window, out uint processId);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern int GetClassName(nint window, [Out] char[] name, int capacity);
+    private static extern int GetClassName(nint window, [Out] char[] name, int capacity);
 
-    /// The window's bounds in pixels, without the invisible resize border GetWindowRect includes.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(nint window, [Out] char[] text, int capacity);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    public static extern nint GetWindowLong(nint window, int index);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    public static extern nint SetWindowLong(nint window, int index, nint value);
+
+    [DllImport("user32.dll")]
+    public static extern nint MonitorFromPoint(Point point, uint flags);
+
+    [DllImport("shcore.dll")]
+    public static extern int GetDpiForMonitor(nint monitor, int type, out uint x, out uint y);
+
     [DllImport("dwmapi.dll", PreserveSig = false)]
     public static extern void DwmGetWindowAttribute(nint window, int attribute, out Rect value, int size);
+
+    [DllImport("dwmapi.dll", PreserveSig = false)]
+    public static extern void DwmGetWindowAttribute(nint window, int attribute, out int value, int size);
+
+    public static string ClassName(nint window)
+    {
+        var name = new char[256];
+        return new string(name, 0, GetClassName(window, name, name.Length));
+    }
+
+    public static string WindowText(nint window)
+    {
+        var text = new char[512];
+        return new string(text, 0, GetWindowText(window, text, text.Length));
+    }
 }
