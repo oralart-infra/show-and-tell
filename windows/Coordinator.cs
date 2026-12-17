@@ -1,4 +1,5 @@
 using System.Media;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media.Imaging;
 
@@ -97,28 +98,30 @@ class Coordinator : IOverlayActions
         var window = target != null ? AppActivator.FindWindow(target) : null;
         // Close first so the overlay is gone the moment you press the button.
         Dismiss();
-        var image = destination == Destination.Recent ? null : FeedbackImage.Render(session);
-        if (image != null)
+        var image = FeedbackImage.Render(session);
+        // Saved before copying, so the markers and notes are kept in Recent even if the copy fails.
+        CaptureStore.Save(session, image);
+        if (destination == Destination.Recent) return;
+        if (!CopyToClipboard(image))
         {
-            CopyToClipboard(image);
-            Sound.Play();
-            if (target == null)
-                CopiedToast.Show("Copied to clipboard", area);
-            else if (window is { } found)
-            {
-                CopiedToast.Show("Copied — paste with Ctrl+V", area);
-                _ = AppActivator.Activate(found, target);
-            }
-            else
-                CopiedToast.Show($"Copied, but {target.Title} isn't open", area, success: false);
+            CopiedToast.Show("Couldn't copy: another app is using the clipboard. It's in Recent.", area, success: false);
+            return;
         }
-        if (session.HasChanges && session.IsWorthSaving || image != null)
-            CaptureStore.Save(session, image ?? FeedbackImage.Render(session));
+        Sound.Play();
+        if (target == null)
+            CopiedToast.Show("Copied to clipboard", area);
+        else if (window is { } found)
+        {
+            CopiedToast.Show("Copied — paste with Ctrl+V", area);
+            _ = AppActivator.Activate(found, target);
+        }
+        else
+            CopiedToast.Show($"Copied, but {target.Title} isn't open", area, success: false);
     }
 
     /// As PNG, which keeps the transparent margin and is what Electron apps paste, and as a bitmap on white for
-    /// apps that only take that.
-    private static void CopyToClipboard(BitmapSource image)
+    /// apps that only take that. False when another app is holding the clipboard, even after WPF's retries.
+    private static bool CopyToClipboard(BitmapSource image)
     {
         var data = new DataObject();
         data.SetData("PNG", new MemoryStream(Images.Png(image)));
@@ -128,7 +131,15 @@ class Coordinator : IOverlayActions
             dc.DrawRectangle(System.Windows.Media.Brushes.White, null, area);
             dc.DrawImage(image, area);
         }));
-        Clipboard.SetDataObject(data, copy: true);
+        try
+        {
+            Clipboard.SetDataObject(data, copy: true);
+            return true;
+        }
+        catch (ExternalException)
+        {
+            return false;
+        }
     }
 
     private void Dismiss()
