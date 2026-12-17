@@ -36,9 +36,14 @@ class NoteBubble : Grid
         text.TextChanged += (_, _) =>
         {
             placeholder.Visibility = text.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
-            changed(text.Text);
+            // Enter adds "\r\n"; notes keep the Mac app's "\n", so capture.json reads the same on both.
+            changed(text.Text.Replace("\r\n", "\n"));
         };
-        Children.Add(shape);
+        // On a canvas, so the outline doesn't count towards the bubble's size: a tail on the bottom edge reaches a
+        // little below it, which made the bubble taller, so the tail was redrawn lower, and so on.
+        var outline = new Canvas();
+        outline.Children.Add(shape);
+        Children.Add(outline);
         Children.Add(placeholder);
         Children.Add(text);
         SizeChanged += (_, _) => Draw();
