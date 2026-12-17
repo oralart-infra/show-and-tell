@@ -42,6 +42,9 @@ static class Native
     public static extern bool IsIconic(nint window);
 
     [DllImport("user32.dll")]
+    public static extern bool GetWindowRect(nint window, out Rect rect);
+
+    [DllImport("user32.dll")]
     public static extern bool IsZoomed(nint window);
 
     /// Whether the window is snapped to part of the screen.

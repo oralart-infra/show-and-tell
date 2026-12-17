@@ -24,15 +24,22 @@ class CopiedToast : Window
             Native.SetWindowLong(handle, Native.GwlExStyle,
                 Native.GetWindowLong(handle, Native.GwlExStyle) | Native.ExNoActivate | Native.ExTransparent | Native.ExToolWindow);
         };
-        toast.Loaded += (_, _) =>
+        // Centred, a fifth of the way up the screen: above the taskbar, below where you're looking. Placed again when
+        // its size changes, which it does once more after it moves to a screen with other scaling.
+        void Place()
         {
-            // Centred, a fifth of the way up the screen: above the taskbar, below where you're looking.
             var handle = new WindowInteropHelper(toast).Handle;
+            Native.GetWindowRect(handle, out var bounds);
             var area = screen.WorkArea;
-            var width = (int)(toast.ActualWidth * screen.Scale);
-            var height = (int)(toast.ActualHeight * screen.Scale);
+            var width = bounds.Right - bounds.Left;
+            var height = bounds.Bottom - bounds.Top;
             Native.SetWindowPos(handle, Native.HwndTopmost, area.X + (area.Width - width) / 2, area.Bottom - area.Height / 5 - height, 0, 0,
                 Native.SwpNoSize | Native.SwpNoActivate);
+        }
+        toast.SizeChanged += (_, _) => Place();
+        toast.Loaded += (_, _) =>
+        {
+            Place();
             // In and out as one animation: a second one on the same property would replace the first.
             var fade = new DoubleAnimationUsingKeyFrames
             {

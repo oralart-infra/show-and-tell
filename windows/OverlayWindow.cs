@@ -134,6 +134,8 @@ class OverlayWindow : Window
         if (!IsVisible)
         {
             SourceInitialized += (_, _) => Cover();
+            // Arriving on a screen with other scaling, WPF resizes the window for it; cover the screen again after.
+            DpiChanged += (_, _) => Dispatcher.BeginInvoke(Cover);
             Show();
             Activate();
         }
@@ -142,13 +144,11 @@ class OverlayWindow : Window
         canvas.Focus();
     }
 
-    /// Covers the whole screen, taskbar included. Twice, since moving to a screen with other scaling changes the size.
+    /// Covers the whole screen, taskbar included.
     private void Cover()
     {
-        var handle = new WindowInteropHelper(this).Handle;
         var bounds = screen.Bounds;
-        for (var i = 0; i < 2; i++)
-            Native.SetWindowPos(handle, Native.HwndTopmost, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0);
+        Native.SetWindowPos(new WindowInteropHelper(this).Handle, Native.HwndTopmost, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0);
     }
 
     // MARK: Layout
