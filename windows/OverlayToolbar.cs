@@ -84,11 +84,11 @@ class OverlayToolbar : Border
         });
         var send = new SoftButton(label, () => actions.Send(target),
             $"Copy the annotated image and switch to {target.Title} to paste it with Ctrl+V (Ctrl+Enter)")
-            { Padding = new Thickness(14, 0, 14, 0) };
+            { Padding = new Thickness(14, 0, 14, 0), CornerRadius = new CornerRadius(17, 0, 0, 17) };
         var chevron = Theme.Icon("\uE70D", 10);
         chevron.Foreground = Theme.Text;
         var choose = new SoftButton(new Border { Child = chevron, Width = 34, BorderBrush = Theme.Overlay(0.25), BorderThickness = new Thickness(1, 0, 0, 0), Margin = new Thickness(0, 8, 0, 8) },
-            chooseTarget, "Change Copy & Open destination");
+            chooseTarget, "Change Copy & Open destination") { CornerRadius = new CornerRadius(0, 17, 17, 0) };
         chevron.HorizontalAlignment = HorizontalAlignment.Center;
         Chevron = choose;
         var split = new StackPanel { Orientation = Orientation.Horizontal };

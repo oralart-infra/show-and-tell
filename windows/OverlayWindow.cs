@@ -45,6 +45,8 @@ class OverlayWindow : Window
     private NoteBubble? bubble;
     /// The list of apps for Copy & Open, while it's open.
     private Border? dropdown;
+    /// Set when a click closed the list, so its button-up is ignored too.
+    private bool swallowMouseUp;
     private Guid? bubbleFor;
     private AnnotationSession session = null!;
     private HistoryPosition history = null!;
@@ -93,6 +95,14 @@ class OverlayWindow : Window
         {
             if (dropdown == null || dropdown.IsMouseOver || toolbar.Chevron?.IsMouseOver == true) return;
             CloseDropdown();
+            swallowMouseUp = true;
+            e.Handled = true;
+        };
+        // ...and its button-up too, which would otherwise close the overlay from the backdrop.
+        PreviewMouseUp += (_, e) =>
+        {
+            if (!swallowMouseUp) return;
+            swallowMouseUp = false;
             e.Handled = true;
         };
         // Alt+F4 closes it like Esc would with nothing selected, once this close has been called off.
