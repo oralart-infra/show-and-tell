@@ -50,7 +50,14 @@ static class AppActivator
         while (clock.Elapsed < TimeSpan.FromSeconds(3))
         {
             if (token.IsCancellationRequested) return Activation.Cancelled;
-            if (Native.GetForegroundWindow() != window) return Activation.NotInFront;
+            // Just after a switch, Windows can say no window is in front for a moment.
+            var front = Native.GetForegroundWindow();
+            if (front == 0)
+            {
+                Thread.Sleep(20);
+                continue;
+            }
+            if (front != window) return Activation.NotInFront;
             try
             {
                 foreach (AutomationElement box in AutomationElement.FromHandle(window).FindAll(TreeScope.Descendants, editable))
