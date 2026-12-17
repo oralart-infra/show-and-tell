@@ -111,12 +111,27 @@ class Coordinator : IOverlayActions
         if (target == null)
             CopiedToast.Show("Copied to clipboard", area);
         else if (window is { } found)
-        {
-            CopiedToast.Show("Copied — paste with Ctrl+V", area);
-            _ = AppActivator.Activate(found, target);
-        }
+            SwitchTo(found, target, area);
         else
             CopiedToast.Show($"Copied, but {target.Title} isn't open", area, success: false);
+    }
+
+    /// Says what happened once the switch is done: the message is only "paste" when the cursor is in the message box.
+    /// Async void, so anything unexpected reaches the app's error handler.
+    private static async void SwitchTo(nint window, SendTarget target, ScreenArea area)
+    {
+        switch (await AppActivator.Activate(window, target))
+        {
+            case Activation.Focused:
+                CopiedToast.Show("Copied — paste with Ctrl+V", area);
+                break;
+            case Activation.NoMessageBox:
+                CopiedToast.Show($"Copied — click {target.Title}'s message box, then Ctrl+V", area);
+                break;
+            case Activation.NotInFront:
+                CopiedToast.Show($"Copied, but {target.Title} didn't come to the front", area, success: false);
+                break;
+        }
     }
 
     /// As PNG, which keeps the transparent margin and is what Electron apps paste, and as a bitmap on white for

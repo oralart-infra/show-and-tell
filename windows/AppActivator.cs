@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Windows.Automation;
 
 namespace ShowAndTell;
@@ -21,17 +22,25 @@ static class AppActivator
         return found;
     }
 
+    /// The latest switch; a newer one stops it, so an old search can't move the cursor later.
+    private static CancellationTokenSource? attempt;
+
     /// Brings the window to the front and puts the cursor in its message box, so Ctrl+V pastes there.
-    public static Task Activate(nint window, SendTarget target)
+    public static Task<Activation> Activate(nint window, SendTarget target)
     {
+        attempt?.Cancel();
+        attempt = new CancellationTokenSource();
+        var token = attempt.Token;
         if (Native.IsIconic(window)) Native.ShowWindow(window, Native.SwRestore);
-        Native.SetForegroundWindow(window);
+        // Windows only lets an app take the foreground in some cases, such as just after the user pressed one of its keys.
+        if (!Native.SetForegroundWindow(window)) return Task.FromResult(Activation.NotInFront);
         // UI Automation must be called off the UI thread.
-        return Task.Run(() => FocusMessageBox(window, target));
+        return Task.Run(() => FocusMessageBox(window, target, token));
     }
 
     /// Electron only builds its accessibility tree once something asks for it, so this tries for a few seconds.
-    private static void FocusMessageBox(nint window, SendTarget target)
+    /// It gives up as soon as the window isn't in front, so the cursor is never moved in an app you've gone back to.
+    private static Activation FocusMessageBox(nint window, SendTarget target, CancellationToken token)
     {
         var editable = new AndCondition(
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
@@ -40,22 +49,28 @@ static class AppActivator
         var clock = Stopwatch.StartNew();
         while (clock.Elapsed < TimeSpan.FromSeconds(3))
         {
-            // Moved on to another window meanwhile: leave the focus there.
-            if (clock.Elapsed > TimeSpan.FromSeconds(0.5) && Native.GetForegroundWindow() != window) return;
+            if (token.IsCancellationRequested) return Activation.Cancelled;
+            if (Native.GetForegroundWindow() != window) return Activation.NotInFront;
             try
             {
                 foreach (AutomationElement box in AutomationElement.FromHandle(window).FindAll(TreeScope.Descendants, editable))
                 {
                     if (!box.Current.ClassName.Contains(target.BoxClass) || !box.Current.Name.StartsWith(target.BoxName)) continue;
+                    // The search can take a moment; check again just before moving the cursor.
+                    if (token.IsCancellationRequested) return Activation.Cancelled;
+                    if (Native.GetForegroundWindow() != window) return Activation.NotInFront;
                     box.SetFocus();
-                    return;
+                    return Activation.Focused;
                 }
             }
-            catch (ElementNotAvailableException)
+            catch (Exception error) when (error is ElementNotAvailableException or COMException or InvalidOperationException)
             {
-                // The page redrew while it was being searched.
+                // The page redrew while it was being searched, or the box stopped taking focus: look again.
             }
             Thread.Sleep(100);
         }
+        return Activation.NoMessageBox;
     }
 }
+
+enum Activation { Focused, NoMessageBox, NotInFront, Cancelled }
