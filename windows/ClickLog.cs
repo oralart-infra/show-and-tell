@@ -20,42 +20,17 @@ sealed class ClickLog
         public nint ExtraInfo;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Message
-    {
-        public nint Window;
-        public uint Id;
-        public nint WParam, LParam;
-        public uint Time;
-        public Native.Point Point;
-        public uint Private;
-    }
-
-    private delegate nint HookProc(int code, nint message, nint info);
-
-    [DllImport("user32.dll")]
-    private static extern int GetMessage(out Message message, nint window, uint first, uint last);
-
     [DllImport("user32.dll")]
     private static extern bool PostThreadMessage(uint thread, uint message, nint wParam, nint lParam);
 
     [DllImport("kernel32.dll")]
     private static extern uint GetCurrentThreadId();
 
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern nint SetWindowsHookEx(int type, HookProc callback, nint module, uint thread);
-
     [DllImport("user32.dll")]
     private static extern bool UnhookWindowsHookEx(nint hook);
 
     [DllImport("user32.dll")]
-    private static extern nint CallNextHookEx(nint hook, int code, nint message, nint info);
-
-    [DllImport("user32.dll")]
     private static extern nint WindowFromPoint(Native.Point point);
-
-    [DllImport("kernel32.dll")]
-    private static extern nint GetModuleHandle(string? name);
 
     /// A press in screen pixels, timed on the same clock as captured frames.
     private record Press(TimeSpan Time, Native.Point Point, ClickButton Button)
@@ -67,7 +42,7 @@ sealed class ClickLog
     /// The press each held button made, until it's let go.
     private readonly Dictionary<ClickButton, Press> held = [];
     /// Kept in a field, so the hook isn't collected while Windows still calls it.
-    private readonly HookProc callback;
+    private readonly Native.HookProc callback;
     private nint hook;
     private uint thread;
     /// Presses older than this are forgotten, so an always-on log stays small. Null keeps them all.
@@ -81,10 +56,10 @@ sealed class ClickLog
         new Thread(() =>
         {
             thread = GetCurrentThreadId();
-            hook = SetWindowsHookEx(WhMouseLowLevel, callback, GetModuleHandle(null), 0);
+            hook = Native.SetWindowsHookEx(WhMouseLowLevel, callback, Native.GetModuleHandle(null), 0);
             ready.Set();
             // Windows calls the hook from this loop, until Stop ends it.
-            while (GetMessage(out _, 0, 0, 0) > 0) { }
+            while (Native.GetMessage(out _, 0, 0, 0) > 0) { }
             UnhookWindowsHookEx(hook);
         }) { IsBackground = true, Name = "Show & Tell clicks" }.Start();
         ready.Wait();
@@ -130,7 +105,7 @@ sealed class ClickLog
                     break;
             }
         }
-        return CallNextHookEx(hook, code, message, info);
+        return Native.CallNextHookEx(hook, code, message, info);
     }
 
     private static bool IsOwnWindow(Native.Point point)

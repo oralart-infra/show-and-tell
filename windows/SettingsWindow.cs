@@ -166,8 +166,10 @@ class SettingsWindow : Window
             }
             // A plain or shifted key would stop that key typing, so a modifier is needed, apart from F1 to F24. Shortcuts
             // that work anywhere need Ctrl, Alt or Win, since Shift alone would stop a capital letter typing in every app.
-            var needed = Hotkeys.Global.Contains(action) ? ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Windows : ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Windows | ModifierKeys.Shift;
-            if ((modifiers & needed) == 0 && key is not (>= Key.F1 and <= Key.F24)) return;
+            // They can also be the Menu key, which types nothing.
+            var isGlobal = Hotkeys.Global.Contains(action);
+            var needed = isGlobal ? ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Windows : ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Windows | ModifierKeys.Shift;
+            if ((modifiers & needed) == 0 && key is not (>= Key.F1 and <= Key.F24) && !(isGlobal && key == Key.Apps)) return;
             var typed = new KeyShortcut(modifiers, key);
             recording = false;
             Hotkeys.Paused = false;

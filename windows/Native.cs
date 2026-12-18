@@ -121,6 +121,34 @@ static class Native
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Message
+    {
+        public nint Window;
+        public uint Id;
+        public nint WParam, LParam;
+        public uint Time;
+        public Point Point;
+        public uint Private;
+    }
+
+    public delegate nint HookProc(int code, nint message, nint info);
+
+    [DllImport("user32.dll")]
+    public static extern int GetMessage(out Message message, nint window, uint first, uint last);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern nint SetWindowsHookEx(int type, HookProc callback, nint module, uint thread);
+
+    [DllImport("user32.dll")]
+    public static extern nint CallNextHookEx(nint hook, int code, nint message, nint info);
+
+    [DllImport("kernel32.dll")]
+    public static extern nint GetModuleHandle(string? name);
+
+    [DllImport("user32.dll")]
+    public static extern short GetAsyncKeyState(int key);
+
     public static string ClassName(nint window)
     {
         var name = new char[256];

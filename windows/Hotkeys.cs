@@ -50,6 +50,7 @@ static class Hotkeys
     private static void Register()
     {
         Taken.Clear();
+        HashSet<ModifierKeys> menuKey = [];
         foreach (var action in Global)
         {
             Native.UnregisterHotKey(Receiver.Handle, (int)action);
@@ -59,8 +60,13 @@ static class Hotkeys
                 | (shortcut.Modifiers.HasFlag(ModifierKeys.Control) ? Native.ModControl : 0)
                 | (shortcut.Modifiers.HasFlag(ModifierKeys.Shift) ? Native.ModShift : 0)
                 | (shortcut.Modifiers.HasFlag(ModifierKeys.Windows) ? Native.ModWin : 0);
-            if (!Native.RegisterHotKey(Receiver.Handle, (int)action, modifiers | Native.ModNoRepeat, (uint)KeyInterop.VirtualKeyFromKey(shortcut.Key)))
+            // MenuKey blocks the Menu key's repeats itself: with its release blocked, Windows could take every press for one.
+            var isMenuKey = shortcut.Key == Key.Apps;
+            if (!Native.RegisterHotKey(Receiver.Handle, (int)action, modifiers | (isMenuKey ? 0 : Native.ModNoRepeat), (uint)KeyInterop.VirtualKeyFromKey(shortcut.Key)))
                 Taken.Add(action);
+            else if (isMenuKey)
+                menuKey.Add(shortcut.Modifiers);
         }
+        MenuKey.Use(menuKey);
     }
 }

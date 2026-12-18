@@ -52,7 +52,7 @@ Set your own team in `project.yml` (`DEVELOPMENT_TEAM`) to sign it.
 
 ## Windows
 
-`windows/` has a Windows 11 version for pasting into T3 Code or Slack: Ctrl+Shift+2 captures the front window, Ctrl+Alt+Shift+R records the screen to pick frames from, and Ctrl+Enter copies and switches to the app chosen in Copy & Open's dropdown. Turn on Keep the last 30 seconds in Settings (in the tray icon's menu) to replay what just happened with Ctrl+Alt+Shift+L; shortcuts can be changed there too. It needs the [.NET 10 SDK](https://dotnet.microsoft.com/download); build and install it with:
+`windows/` has a Windows 11 version for pasting into T3 Code or Slack: Ctrl+Shift+2 captures the front window, Ctrl+Alt+Shift+R records the screen to pick frames from, and Ctrl+Enter copies and switches to the app chosen in Copy & Open's dropdown. Turn on Keep the last 30 seconds in Settings (in the tray icon's menu) to replay what just happened with Ctrl+Alt+Shift+L; shortcuts can be changed there too, including to the Menu key on its own. It needs the [.NET 10 SDK](https://dotnet.microsoft.com/download); build and install it with:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File windows\install.ps1

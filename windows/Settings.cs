@@ -34,6 +34,7 @@ record KeyShortcut(ModifierKeys Modifiers, Key Key)
         >= Key.D0 and <= Key.D9 => ((char)('0' + (key - Key.D0))).ToString(),
         Key.Return => "Enter",
         Key.Back => "Backspace",
+        Key.Apps => "Menu",
         Key.OemComma => ",",
         Key.OemPeriod => ".",
         Key.OemMinus => "-",
