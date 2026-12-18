@@ -469,13 +469,12 @@ struct OverlayView: View {
         isCropping ? session.sourceBounds.size : session.capture.frame.size
     }
 
-    /// The screenshot is shown a little smaller than the real window, so it reads as a capture
-    /// rather than the live app, and smaller still if it's needed to fit the controls underneath.
+    /// The screenshot is shown at its real size, pixel for pixel, unless it needs shrinking to fit the controls underneath.
     private var zoom: CGFloat {
         let window = canvasSize
         let height = screenSize.height - Self.margin * 2 - Self.toolbarGap - controlsHeight
         let width = screenSize.width - Self.margin * 2
-        return min(0.9, height / window.height, width / window.width)
+        return min(1, height / window.height, width / window.width)
     }
 
     /// Where the screenshot sits within the overlay, top-left origin: centred in the space above the controls.
@@ -483,7 +482,8 @@ struct OverlayView: View {
         let window = canvasSize
         let size = CGSize(width: window.width * zoom, height: window.height * zoom)
         let space = controlsTop - Self.toolbarGap - Self.margin
-        return CGRect(x: (screenSize.width - size.width) / 2, y: Self.margin + (space - size.height) / 2, width: size.width, height: size.height)
+        // On whole points, so it isn't blurred by being drawn between pixels.
+        return CGRect(x: ((screenSize.width - size.width) / 2).rounded(), y: (Self.margin + (space - size.height) / 2).rounded(), width: size.width, height: size.height)
     }
 
     /// A point in window points, as shown in the overlay.
