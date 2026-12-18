@@ -5,7 +5,7 @@ namespace ShowAndTell;
 
 /// Logs mouse presses and releases anywhere on screen while it's running, through a low-level mouse hook, so recordings
 /// can draw them onto their frames. Clicks on Show & Tell's own windows, like the stop pill, are left out.
-/// Made and stopped on the UI thread, whose message loop calls the hook.
+/// The hook has a thread of its own, so the pointer never waits on Show & Tell's UI.
 sealed class ClickLog
 {
     private const int WhMouseLowLevel = 14;
@@ -20,7 +20,27 @@ sealed class ClickLog
         public nint ExtraInfo;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Message
+    {
+        public nint Window;
+        public uint Id;
+        public nint WParam, LParam;
+        public uint Time;
+        public Native.Point Point;
+        public uint Private;
+    }
+
     private delegate nint HookProc(int code, nint message, nint info);
+
+    [DllImport("user32.dll")]
+    private static extern int GetMessage(out Message message, nint window, uint first, uint last);
+
+    [DllImport("user32.dll")]
+    private static extern bool PostThreadMessage(uint thread, uint message, nint wParam, nint lParam);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern nint SetWindowsHookEx(int type, HookProc callback, nint module, uint thread);
@@ -49,24 +69,35 @@ sealed class ClickLog
     /// Kept in a field, so the hook isn't collected while Windows still calls it.
     private readonly HookProc callback;
     private nint hook;
+    private uint thread;
+    /// Presses older than this are forgotten, so an always-on log stays small. Null keeps them all.
+    private readonly TimeSpan? keeps;
 
-    public ClickLog()
+    public ClickLog(TimeSpan? keeps = null)
     {
+        this.keeps = keeps;
         callback = Log;
-        hook = SetWindowsHookEx(WhMouseLowLevel, callback, GetModuleHandle(null), 0);
+        using var ready = new ManualResetEventSlim();
+        new Thread(() =>
+        {
+            thread = GetCurrentThreadId();
+            hook = SetWindowsHookEx(WhMouseLowLevel, callback, GetModuleHandle(null), 0);
+            ready.Set();
+            // Windows calls the hook from this loop, until Stop ends it.
+            while (GetMessage(out _, 0, 0, 0) > 0) { }
+            UnhookWindowsHookEx(hook);
+        }) { IsBackground = true, Name = "Show & Tell clicks" }.Start();
+        ready.Wait();
     }
 
-    public void Stop()
-    {
-        if (hook != 0) UnhookWindowsHookEx(hook);
-        hook = 0;
-    }
+    public void Stop() => PostThreadMessage(thread, 0x12 /* WM_QUIT */, 0, 0);
 
     /// The presses on a display from `start` on, in points from its top left and seconds after `start`.
     public IReadOnlyList<Click> Clicks(TimeSpan start, ScreenArea display)
     {
         double X(Native.Point point) => (point.X - display.Bounds.X) / display.Scale;
         double Y(Native.Point point) => (point.Y - display.Bounds.Y) / display.Scale;
+        lock (presses)
         return
         [
             .. presses.Where(press => press.Time >= start && display.Bounds.Contains(press.Point.X, press.Point.Y)).Select(press => new Click(
@@ -82,10 +113,13 @@ sealed class ClickLog
         {
             var time = Stopwatch.GetElapsedTime(0);
             var point = Marshal.PtrToStructure<MouseInfo>(info).Point;
+            lock (presses)
             switch ((int)message)
             {
                 case LeftDown or RightDown or MiddleDown or ExtraDown when !IsOwnWindow(point):
                     var button = (int)message switch { LeftDown => ClickButton.Left, RightDown => ClickButton.Right, _ => ClickButton.Other };
+                    // Forgotten only while no button is held, so a held press keeps its place.
+                    if (keeps is { } kept && held.Count == 0) presses.RemoveAll(old => time - old.Time > kept);
                     var press = new Press(time, point, button);
                     presses.Add(press);
                     held[button] = press;

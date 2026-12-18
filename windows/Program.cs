@@ -1,25 +1,12 @@
-using System.Windows.Interop;
-using Microsoft.Win32;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
 
 namespace ShowAndTell;
 
-/// A tray app: Ctrl+Shift+2 captures the front window to annotate; Ctrl+Alt+Shift+R records the screen to pick frames from.
+/// A tray app: Ctrl+Shift+2 captures the front window to annotate, Ctrl+Alt+Shift+R records the screen to pick frames
+/// from, and with the last 30 seconds kept, Ctrl+Alt+Shift+L replays them. Shortcuts can be changed in Settings.
 static class Program
 {
-    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-
-    /// The global shortcuts, and whether each is Show & Tell's rather than another app's.
-    private static readonly Shortcut Capture = new(1, "Ctrl+Shift+2", Native.ModControl | Native.ModShift, '2');
-    private static readonly Shortcut Record = new(2, "Ctrl+Alt+Shift+R", Native.ModControl | Native.ModAlt | Native.ModShift, 'R');
-
-    private record Shortcut(int Id, string Name, uint Modifiers, uint Key)
-    {
-        public bool IsTaken { get; set; }
-        public string Label => IsTaken ? $"{Name} is taken" : Name;
-    }
-
     [STAThread]
     static void Main()
     {
@@ -51,38 +38,38 @@ static class Program
             if (e.Button == Forms.MouseButtons.Left) HistoryWindow.ShowOrActivate();
         };
 
-        // A message-only window to receive the shortcut.
-        using var receiver = new HwndSource(new HwndSourceParameters("Show & Tell") { ParentWindow = -3 });
-        receiver.AddHook((nint _, int message, nint wParam, nint _, ref bool handled) =>
+        Hotkeys.Start(action =>
         {
-            if (message != Native.WmHotKey) return 0;
-            handled = true;
-            if (wParam == Capture.Id) Coordinator.Shared.ToggleCapture();
-            else if (wParam == Record.Id) Coordinator.Shared.ToggleRecording();
-            return 0;
+            switch (action)
+            {
+                case ShortcutAction.Capture: Coordinator.Shared.ToggleCapture(); break;
+                case ShortcutAction.Record: Coordinator.Shared.ToggleRecording(); break;
+                case ShortcutAction.Replay: Coordinator.Shared.Replay(); break;
+            }
         });
-        // Another app may already have a shortcut: then it's still there in the tray menu.
-        foreach (var shortcut in new[] { Capture, Record })
-            shortcut.IsTaken = !Native.RegisterHotKey(receiver.Handle, shortcut.Id, shortcut.Modifiers | Native.ModNoRepeat, shortcut.Key);
-        if (new[] { Capture, Record }.Where(shortcut => shortcut.IsTaken).Select(shortcut => shortcut.Name).ToList() is [_, ..] taken)
+        // Another app may already have a shortcut: then it's still there in the tray menu, and can be changed in Settings.
+        if (Hotkeys.TakenShortcuts.Select(shortcut => shortcut.ToString()).ToList() is [_, ..] taken)
         {
             tray.ShowBalloonTip(10_000, $"{string.Join(" and ", taken)} {(taken.Count > 1 ? "are" : "is")} taken",
-                "Another app is using Show & Tell's shortcut. Use this icon's menu instead.", Forms.ToolTipIcon.Warning);
+                "Another app is using Show & Tell's shortcut. Use this icon's menu, or choose another in Settings.", Forms.ToolTipIcon.Warning);
         }
+        ReplayBuffer.Shared.Restart();
 
         app.Run();
     }
 
     private static void FillMenu(Forms.ContextMenuStrip menu, System.Windows.Application app)
     {
+        // Once the menu has gone, so the window behind it is in front again.
+        EventHandler Later(Action action) => (_, _) => app.Dispatcher.BeginInvoke(action, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
         menu.Items.Clear();
-        menu.Items.Add(new Forms.ToolStripMenuItem("Capture Front Window", null,
-            // Once the menu has gone, so the window behind it is in front again.
-            (_, _) => app.Dispatcher.BeginInvoke(Coordinator.Shared.ToggleCapture, System.Windows.Threading.DispatcherPriority.ApplicationIdle))
-        { ShortcutKeyDisplayString = Capture.Label });
-        menu.Items.Add(new Forms.ToolStripMenuItem(Coordinator.Shared.IsRecording ? "Stop Recording" : "Record Screen", null,
-            (_, _) => app.Dispatcher.BeginInvoke(Coordinator.Shared.ToggleRecording, System.Windows.Threading.DispatcherPriority.ApplicationIdle))
-        { ShortcutKeyDisplayString = Record.Label });
+        menu.Items.Add(new Forms.ToolStripMenuItem("Capture Front Window", null, Later(Coordinator.Shared.ToggleCapture))
+            { ShortcutKeyDisplayString = Hotkeys.Label(ShortcutAction.Capture) });
+        menu.Items.Add(new Forms.ToolStripMenuItem(Coordinator.Shared.IsRecording ? "Stop Recording" : "Record Screen", null, Later(Coordinator.Shared.ToggleRecording))
+            { ShortcutKeyDisplayString = Hotkeys.Label(ShortcutAction.Record) });
+        menu.Items.Add(new Forms.ToolStripMenuItem("Replay Last 30 Seconds", null, Later(Coordinator.Shared.Replay))
+            { ShortcutKeyDisplayString = Hotkeys.Label(ShortcutAction.Replay), Enabled = ReplayBuffer.Shared.IsOn });
 
         var recent = new Forms.ToolStripMenuItem("Recent");
         foreach (var saved in CaptureStore.Captures)
@@ -96,17 +83,7 @@ static class Program
         recent.DropDownItems.Add("Show All…", null, (_, _) => HistoryWindow.ShowOrActivate());
         menu.Items.Add(recent);
         menu.Items.Add(new Forms.ToolStripSeparator());
-
-        var exe = Environment.ProcessPath!;
-        using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true)!;
-        var login = new Forms.ToolStripMenuItem("Open at Login") { Checked = key.GetValue("Show & Tell") is string path && path.Contains(exe) };
-        login.Click += (_, _) =>
-        {
-            using var run = Registry.CurrentUser.OpenSubKey(RunKey, writable: true)!;
-            if (login.Checked) run.DeleteValue("Show & Tell", throwOnMissingValue: false);
-            else run.SetValue("Show & Tell", $"\"{exe}\"");
-        };
-        menu.Items.Add(login);
+        menu.Items.Add("Settings…", null, (_, _) => SettingsWindow.ShowOrActivate());
         menu.Items.Add("Quit Show && Tell", null, async (_, _) =>
         {
             await Coordinator.Shared.Quit();

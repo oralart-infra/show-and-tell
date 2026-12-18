@@ -65,7 +65,7 @@ class OverlayToolbar : Border
                 { CornerRadius = new CornerRadius(6), VerticalAlignment = VerticalAlignment.Center });
         }
         row.Children.Add(Divider());
-        row.Children.Add(Button("\uE8C8", "Copy", "Copy the annotated image (Ctrl+C)", actions.Copy));
+        row.Children.Add(Button("\uE8C8", "Copy", $"Copy the annotated image{Hint(Settings.Current.Copy)}", actions.Copy));
         row.Children.Add(new Border { Width = 10 });
         row.Children.Add(SendControl(chooseTarget));
         Child = row;
@@ -83,7 +83,7 @@ class OverlayToolbar : Border
             VerticalAlignment = VerticalAlignment.Center,
         });
         var send = new SoftButton(label, () => actions.Send(target),
-            $"Copy the annotated image and switch to {target.Title} to paste it with Ctrl+V (Ctrl+Enter)")
+            $"Copy the annotated image and switch to {target.Title} to paste it with Ctrl+V{Hint(Settings.Current.Send)}")
             { Padding = new Thickness(14, 0, 14, 0), CornerRadius = new CornerRadius(17, 0, 0, 17) };
         var chevron = Theme.Icon("\uE70D", 10);
         chevron.Foreground = Theme.Text;
@@ -100,6 +100,9 @@ class OverlayToolbar : Border
             Background = Theme.Tinted(target.Tint, 0.23), BorderBrush = Theme.Tinted(target.Tint, 0.44), BorderThickness = new Thickness(1),
         };
     }
+
+    /// A shortcut after a tooltip, if it has one.
+    private static string Hint(KeyShortcut? shortcut) => shortcut == null ? "" : $" ({shortcut})";
 
     public static Image AppIcon(SendTarget target)
     {

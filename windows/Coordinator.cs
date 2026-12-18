@@ -8,9 +8,6 @@ namespace ShowAndTell;
 /// Runs one capture: grab the front window, annotate it in place, then save, copy or send it.
 class Coordinator : IOverlayActions
 {
-    // Before `Shared`: static fields are set in order, and the constructor loads the sound.
-    private static readonly SoundPlayer Sound = new(typeof(Coordinator).Assembly.GetManifestResourceStream("button.wav"));
-
     public static readonly Coordinator Shared = new();
 
     private OverlayWindow? overlay;
@@ -26,7 +23,9 @@ class Coordinator : IOverlayActions
     private record Recorder(ScreenRecorder Screen, RecordingPill Pill, System.Windows.Threading.DispatcherTimer Limit, ScreenArea Area,
                             Rect? Window, string AppName, string? WindowTitle);
 
-    private Coordinator() => Sound.Load();
+    private Coordinator()
+    {
+    }
 
     public bool IsRecording => recorder != null;
 
@@ -86,20 +85,7 @@ class Coordinator : IOverlayActions
         try
         {
             var clicks = await stopping.Screen.Stop();
-            var recording = await Recording.Open(stopping.Screen.Path, clicks, deletesFile: true);
-            try
-            {
-                var time = recording.Times[0];
-                var image = await recording.Image(time);
-                var display = new CapturedWindow(image, stopping.Area.Points, stopping.AppName, stopping.WindowTitle);
-                var crop = stopping.Window ?? new Rect(display.Frame.Size);
-                Present(new AnnotationSession(recording, display, crop, [], time), stopping.Area);
-            }
-            catch
-            {
-                recording.Dispose();
-                throw;
-            }
+            await Open(stopping.Screen.Path, clicks, stopping.Area, stopping.Window, stopping.AppName, stopping.WindowTitle, atEnd: false);
         }
         catch (Exception error)
         {
@@ -110,6 +96,55 @@ class Coordinator : IOverlayActions
         finally
         {
             isOpening = false;
+        }
+    }
+
+    /// Opens the last 30 seconds of the front window's screen at the latest frame, to step back from what just happened.
+    public async void Replay()
+    {
+        if (overlay != null || recorder != null || isOpening || !ReplayBuffer.Shared.IsOn)
+        {
+            SystemSounds.Beep.Play();
+            return;
+        }
+        // The front window now, which the replay is cropped to.
+        var (area, window, appName, title) = WindowCapture.FrontDisplay();
+        isOpening = true;
+        string? path = null;
+        try
+        {
+            var saved = await ReplayBuffer.Shared.Save();
+            path = saved.Path;
+            await Open(saved.Path, saved.Clicks, saved.Display, saved.Display.Monitor == area.Monitor ? window : null, appName, title, atEnd: true);
+        }
+        catch (Exception error)
+        {
+            AppPaths.LogError(error);
+            if (path != null) File.Delete(path);
+            CopiedToast.Show("Couldn't replay the last 30 seconds", area, success: false);
+        }
+        finally
+        {
+            isOpening = false;
+        }
+    }
+
+    /// Opens a temporary movie in the overlay, cropped to `window` (in the display's points), at its first or last frame.
+    private async Task Open(string path, IReadOnlyList<Click> clicks, ScreenArea area, Rect? window, string appName, string? title, bool atEnd)
+    {
+        var recording = await Recording.Open(path, clicks, deletesFile: true);
+        try
+        {
+            var time = atEnd ? recording.Times[^1] : recording.Times[0];
+            var image = await recording.Image(time);
+            var display = new CapturedWindow(image, area.Points, appName, title);
+            if (overlay != null || recorder != null) throw new EmptyRecording();
+            Present(new AnnotationSession(recording, display, window ?? new Rect(display.Frame.Size), [], time), area);
+        }
+        catch
+        {
+            recording.Dispose();
+            throw;
         }
     }
 
@@ -247,7 +282,7 @@ class Coordinator : IOverlayActions
             CopiedToast.Show("Couldn't copy: another app is using the clipboard. It's in Recent.", area, success: false);
             return;
         }
-        Sound.Play();
+        Sounds.Play(Settings.Current.Sound);
         if (target == null)
             CopiedToast.Show("Copied to clipboard", area);
         else if (window is { } found)

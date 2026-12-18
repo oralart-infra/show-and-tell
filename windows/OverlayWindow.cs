@@ -344,6 +344,23 @@ class OverlayWindow : Window
         // Undo, Delete or stepping to another capture mid-drag would pull the marker out from under it.
         canvas.EndDrag();
         e.Handled = true;
+        // The shortcuts from Settings come first. Copying selected text in a note still works.
+        var settings = Settings.Current;
+        if (settings.Send?.Matches(key, modifiers) == true)
+        {
+            actions.Send(SendTarget.Current);
+            return;
+        }
+        if (settings.Copy?.Matches(key, modifiers) == true && !(typing && bubble!.HasSelectedText && key == Key.C && modifiers == ModifierKeys.Control))
+        {
+            actions.Copy();
+            return;
+        }
+        if (settings.Discard?.Matches(key, modifiers) == true && !typing)
+        {
+            actions.Discard();
+            return;
+        }
         switch (key, modifiers)
         {
             case (Key.Escape, ModifierKeys.None):
@@ -354,16 +371,6 @@ class OverlayWindow : Window
                 break;
             case (Key.Tab, ModifierKeys.None):
                 if (typing) Select(null);
-                break;
-            case (Key.Enter, ModifierKeys.Control):
-                actions.Send(SendTarget.Current);
-                break;
-            // Copying selected text in a note still works.
-            case (Key.C, ModifierKeys.Control) when !(typing && bubble!.HasSelectedText):
-                actions.Copy();
-                break;
-            case (Key.Back, ModifierKeys.Control) when !typing:
-                actions.Discard();
                 break;
             case (Key.Z, ModifierKeys.Control) when !typing:
                 session.Undo();

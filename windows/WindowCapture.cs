@@ -21,6 +21,7 @@ record ScreenArea(Drawing.Rectangle Bounds, Drawing.Rectangle WorkArea, double S
     public Rect Points => new(Bounds.X / Scale, Bounds.Y / Scale, Bounds.Width / Scale, Bounds.Height / Scale);
 
     public static ScreenArea Of(nint window) => From(Forms.Screen.FromHandle(window));
+    public static IEnumerable<ScreenArea> All() => Forms.Screen.AllScreens.Select(From);
     public static ScreenArea WithPointer() => From(Forms.Screen.FromPoint(Forms.Cursor.Position));
 
     private static ScreenArea From(Forms.Screen screen)
@@ -107,6 +108,8 @@ static class WindowCapture
     private static bool IsAppWindow(nint window)
     {
         if (!Native.IsWindowVisible(window) || Native.IsIconic(window)) return false;
+        // Some apps keep an invisible window of no size in front.
+        if (!Native.GetWindowRect(window, out var rect) || rect.Right <= rect.Left || rect.Bottom <= rect.Top) return false;
         if ((Native.GetWindowLong(window, Native.GwlExStyle) & (Native.ExToolWindow | Native.ExNoActivate)) != 0) return false;
         return !ShellClasses.Contains(Native.ClassName(window)) && !Native.IsCloaked(window);
     }
