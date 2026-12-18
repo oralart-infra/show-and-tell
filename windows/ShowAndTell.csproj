@@ -25,6 +25,8 @@
     <!-- Direct3D and Media Foundation, for copying the screen's frames and encoding and decoding recordings. -->
     <PackageReference Include="Vortice.Direct3D11" Version="3.9.0" />
     <PackageReference Include="Vortice.MediaFoundation" Version="3.9.0" />
+    <!-- Shrinking the screenshot on show with a sharper filter than WPF has (its WIC part). -->
+    <PackageReference Include="Vortice.Direct2D1" Version="3.9.0" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="System.IO" />

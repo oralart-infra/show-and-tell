@@ -42,6 +42,9 @@ class OverlayWindow : Window
     private readonly ScreenArea screen;
     private readonly Canvas root = new();
     private readonly Image image = new();
+    /// Casts the screenshot's shadow from behind it, since an effect on the image itself could soften it. Rounded
+    /// and inset like a Windows 11 window, so it doesn't show through a capture's see-through corners.
+    private readonly Rectangle shadow = new() { Fill = Brushes.Black };
     private readonly MarkerCanvas canvas;
     private readonly OverlayToolbar toolbar;
     private readonly RecordingTimeline timeline;
@@ -57,6 +60,10 @@ class OverlayWindow : Window
     /// Set when a click closed the list, so its button-up is ignored too.
     private bool swallowMouseUp;
     private Guid? bubbleFor;
+    /// The screenshot, or the whole recorded screen while cropping, before it's shrunk to fit.
+    private BitmapSource? shownImage;
+    /// The last shrunk copy, kept while the image and its size on screen stay the same.
+    private (BitmapSource From, int Width, int Height, BitmapSource Image)? shrunk;
     private AnnotationSession session = null!;
     private HistoryPosition history = null!;
 
@@ -86,9 +93,12 @@ class OverlayWindow : Window
         var backdrop = new Grid { ClipToBounds = true };
         backdrop.Children.Add(blurred);
         backdrop.Children.Add(dim);
-        image.Effect = new DropShadowEffect { BlurRadius = 40, ShadowDepth = 8, Direction = 270, Opacity = 0.45 };
+        shadow.Effect = new DropShadowEffect { BlurRadius = 40, ShadowDepth = 8, Direction = 270, Opacity = 0.45 };
+        image.Stretch = Stretch.Fill;
+        // Only for an image that's still scaled, such as one from a screen with other scaling.
         RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
         root.Children.Add(backdrop);
+        root.Children.Add(shadow);
         root.Children.Add(image);
         root.Children.Add(canvas);
         root.Children.Add(timeline);
@@ -189,14 +199,13 @@ class OverlayWindow : Window
     /// What the canvas shows, in points: the screenshot, or the whole recorded screen while cropping.
     private Size CanvasSize => isCropping ? session.SourceBounds : session.Bounds;
 
-    /// The screenshot is shown a little smaller than the real window, so it reads as a capture rather than the live
-    /// app, and smaller still if needed to fit above the toolbar.
+    /// The screenshot is shown at its real size, pixel for pixel, unless it needs shrinking to fit above the toolbar.
     public double Zoom
     {
         get
         {
             var window = CanvasSize;
-            return Math.Min(0.9, Math.Min((ControlsTop - ToolbarGap - ScreenMargin) / window.Height, (ScreenSize.Width - ScreenMargin * 2) / window.Width));
+            return Math.Min(1, Math.Min((ControlsTop - ToolbarGap - ScreenMargin) / window.Height, (ScreenSize.Width - ScreenMargin * 2) / window.Width));
         }
     }
 
@@ -205,10 +214,29 @@ class OverlayWindow : Window
     {
         get
         {
-            var size = new Size(CanvasSize.Width * Zoom, CanvasSize.Height * Zoom);
+            // On whole screen pixels, so it isn't blurred by being drawn between them.
+            var scale = DeviceScale;
+            double Snap(double value) => Math.Round(value * scale) / scale;
+            var size = new Size(Snap(CanvasSize.Width * Zoom), Snap(CanvasSize.Height * Zoom));
             var space = ControlsTop - ToolbarGap - ScreenMargin;
-            return new Rect(new Point((ScreenSize.Width - size.Width) / 2, ScreenMargin + (space - size.Height) / 2), size);
+            return new Rect(new Point(Snap((ScreenSize.Width - size.Width) / 2), Snap(ScreenMargin + (space - size.Height) / 2)), size);
         }
+    }
+
+    private double DeviceScale => VisualTreeHelper.GetDpi(this).DpiScaleX;
+
+    /// The image at exactly the screen pixels it covers, so WPF draws it without scaling it again. When it has to be
+    /// shrunk, that's done with a sharper filter than WPF's own.
+    private BitmapSource? Fitted(Rect rect)
+    {
+        if (shownImage is not { } source) return null;
+        var width = (int)Math.Round(rect.Width * DeviceScale);
+        var height = (int)Math.Round(rect.Height * DeviceScale);
+        if (width >= source.PixelWidth || height >= source.PixelHeight || width < 1 || height < 1) return source;
+        if (shrunk is { } cached && cached.From == source && cached.Width == width && cached.Height == height) return cached.Image;
+        var image = SharpShrink.Shrink(source, width, height);
+        shrunk = (source, width, height, image);
+        return image;
     }
 
     private Point OnScreen(Point point) => new(ImageRect.X + point.X * Zoom, ImageRect.Y + point.Y * Zoom);
@@ -224,6 +252,13 @@ class OverlayWindow : Window
             element.Width = rect.Width;
             element.Height = rect.Height;
         }
+        image.Source = Fitted(rect);
+        var inset = 2 * Zoom;
+        Canvas.SetLeft(shadow, rect.X + inset);
+        Canvas.SetTop(shadow, rect.Y + inset);
+        shadow.Width = Math.Max(0, rect.Width - inset * 2);
+        shadow.Height = Math.Max(0, rect.Height - inset * 2);
+        shadow.RadiusX = shadow.RadiusY = 8 * Zoom;
         toolbar.Measure(new Size(double.PositiveInfinity, ToolbarHeight));
         Canvas.SetLeft(toolbar, (ScreenSize.Width - toolbar.DesiredSize.Width) / 2);
         Canvas.SetTop(toolbar, ToolbarTop);
@@ -241,9 +276,9 @@ class OverlayWindow : Window
     {
         // While cropping, the whole screen; otherwise just the cropped part.
         var shown = isCropping ? session.Image : session.Capture.Image;
-        if (image.Source != shown)
+        if (shownImage != shown)
         {
-            image.Source = shown;
+            shownImage = shown;
             Layout();
         }
         if (session.Recording != null) timeline.Show(session, isCropping);
