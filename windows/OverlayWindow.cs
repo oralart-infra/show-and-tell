@@ -20,6 +20,8 @@ interface IOverlayActions
     void Discard();
     /// +1 is an older capture in Recent, −1 newer.
     void Navigate(int step);
+    /// Captures the screen with the overlay on it and opens that, to mark up Show & Tell itself.
+    void CaptureOverlay();
 }
 
 /// A capture's place in Recent, for the toolbar: `Index` is null for a new capture that hasn't been saved.

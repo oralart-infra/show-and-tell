@@ -250,6 +250,21 @@ class Coordinator : IOverlayActions
         if (session != draft) session.Dispose();
     }
 
+    /// Captures the screen with the overlay on it, then opens that screenshot in the overlay so Show & Tell's own UI
+    /// can be marked up and sent as feedback. The capture being left is saved first, as closing would.
+    public void CaptureOverlay()
+    {
+        if (overlay == null || isOpening) return;
+        var session = overlay.Session;
+        var area = screen!;
+        var image = WindowCapture.CopyScreen(area.Bounds);
+        AnnotationSession?[] left = [session, draft];
+        draft = null;
+        if (session.HasChanges && session.IsWorthSaving) CaptureStore.Save(session, FeedbackImage.Render(session));
+        Present(new AnnotationSession(new CapturedWindow(image, area.Points, "Show & Tell", null)), area);
+        Release(left);
+    }
+
     public void Finish() => Close(Destination.Recent);
     public void Copy() => Close(Destination.Clipboard);
     public void Send(SendTarget target) => Close(Destination.App, target);

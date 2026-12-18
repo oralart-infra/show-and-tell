@@ -68,6 +68,8 @@ class OverlayToolbar : Border
         row.Children.Add(Button("\uE8C8", "Copy", $"Copy the annotated image{Hint(Settings.Current.Copy)}", actions.Copy));
         row.Children.Add(new Border { Width = 10 });
         row.Children.Add(SendControl(chooseTarget));
+        row.Children.Add(Divider());
+        row.Children.Add(IconButton("\uE722", "Capture this overlay", actions.CaptureOverlay));
         Child = row;
     }
 
@@ -153,6 +155,13 @@ class OverlayToolbar : Border
         {
             CornerRadius = new CornerRadius(18), Padding = new Thickness(14, 0, 14, 0), Height = 36,
         };
+    }
+
+    private static SoftButton IconButton(string glyph, string tooltip, Action click)
+    {
+        var icon = Theme.Icon(glyph, 14);
+        icon.Foreground = Theme.Text;
+        return new SoftButton(Padded(icon, 8), click, tooltip) { CornerRadius = new CornerRadius(18), VerticalAlignment = VerticalAlignment.Center };
     }
 
     private static UIElement Arrow(string glyph, string tooltip, bool enabled, Action click)
